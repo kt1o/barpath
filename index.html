@@ -3822,7 +3822,8 @@ async function edRunPose() {
   } catch (err) {
     console.error(err);
     ED.mode = "manual"; S.pointsMode = "manual"; syncPtSeg(); edSyncModeSeg();
-    edMsg("Автоматически не получилось: " + err.message + ". Поставь точки вручную.");
+    const onSite = /github\.io$/.test(location.hostname) || /^localhost$|^127\./.test(location.hostname);
+    edMsg("Автоматически не получилось: " + err.message + ". Поставь точки вручную" + (onSite ? "." : " или открой сайт kt1o.github.io/barpath — там автоматика работает."));
     ED.todo = ED.names.map((_, k) => [k, null]).filter(([k]) => ED.anchors[k].size);
   } finally {
     ED.busy = false; $("#edBusy").classList.add("hidden");
