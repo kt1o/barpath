@@ -1,0 +1,4232 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BarPath — трекинг грифа</title>
+<style>
+:root{--bg:#16181c;--card:#1f2228;--card2:#272b33;--line:#343944;--text:#eef0f3;--mut:#9aa1ad;--acc:#4fa3ff;--ok:#3fb56b;--warn:#f0a43a;--bad:#e05a5a;--r:12px}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+header{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line)}
+header h1{font-size:19px;margin:0;letter-spacing:.2px}
+header .sub{color:var(--mut);font-size:13px}
+main{max-width:1500px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:14px}
+.card h2{font-size:16px;margin:0 0 10px}
+.hidden{display:none!important}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.col{display:flex;flex-direction:column;gap:8px}
+label.f{display:flex;flex-direction:column;gap:4px;color:var(--mut);font-size:13px}
+input[type=number],select{background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:15px;min-width:0}
+input[type=number]{width:110px}
+button,.btn{appearance:none;border:0;border-radius:9px;padding:10px 16px;font-size:15px;font-weight:600;background:var(--card2);color:var(--text);cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+button:hover:not(:disabled){filter:brightness(1.15)}
+button:disabled{opacity:.4;cursor:default}
+button.pri{background:var(--acc);color:#04101f}
+button.ok{background:var(--ok);color:#03140a}
+button.bad{background:#5a2b2b}
+button.sm{padding:7px 11px;font-size:14px}
+.seg{display:inline-flex;background:var(--card2);border-radius:10px;padding:3px;gap:3px;flex-wrap:wrap}
+.seg button{background:transparent;padding:8px 14px;font-weight:600;color:var(--mut)}
+.seg button.on{background:var(--acc);color:#04101f}
+.vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
+.readv{display:block;width:100%;max-width:420px;max-height:40vh;margin:12px auto 0;border-radius:10px;background:#000}
+.file{position:relative;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6px;border:2px dashed var(--line);border-radius:var(--r);padding:26px;text-align:center;cursor:pointer}
+.file:hover{border-color:var(--acc)}
+.file b{font-size:17px}
+.mut{color:var(--mut)}
+.small{font-size:13px}
+.note{background:#1d2a3a;border-radius:9px;padding:10px 12px;font-size:14px}
+.warn{background:#3a2c18}
+.prog{height:10px;background:#0f1114;border-radius:6px;overflow:hidden}
+.prog>div{height:100%;width:0;background:var(--acc);transition:width .15s}
+.stage{position:relative;background:#000;border-radius:10px;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+.stage canvas{display:block;width:100%;height:100%}
+.overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.5);z-index:5}
+.overlay .box{background:var(--card);border-radius:12px;padding:16px 18px;min-width:260px;max-width:90%}
+/* редактор */
+.ed{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px;align-items:start}
+@media (max-width:900px){.ed{grid-template-columns:1fr}}
+.ed .left{display:flex;flex-direction:column;gap:8px;min-width:0}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;display:flex;flex-direction:column;gap:12px}
+.panel h3{margin:0;font-size:15px}
+.pts{display:flex;flex-direction:column;gap:6px}
+.pt{display:flex;align-items:center;gap:10px;background:var(--card2);border-radius:9px;padding:9px 10px;cursor:pointer;border:2px solid transparent}
+.pt.sel{border-color:#fff3}
+.pt .dot{width:14px;height:14px;border-radius:50%;flex:none}
+.pt .nm{font-weight:700;flex:1}
+.pt .st{font-size:12px;color:var(--mut)}
+.pt .st.no{color:#ff8a8a}
+.ang{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;font-weight:700;color:#ffd75a}
+.tl{height:46px;background:var(--card);border-radius:9px;touch-action:none;cursor:pointer}
+.navb{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.navb button{padding:9px 0}
+details summary{cursor:pointer;color:var(--mut)}
+details ul{margin:6px 0 0;padding-left:18px;color:var(--mut);font-size:13px}
+/* результаты */
+.res{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:14px;align-items:start}
+@media (max-width:1000px){.res{grid-template-columns:1fr}}
+.res img,.res video{width:100%;border-radius:10px;display:block;background:#000}
+pre{white-space:pre-wrap;font:13px/1.5 ui-monospace,Consolas,monospace;margin:0;color:#d8dce2}
+.dl{display:flex;flex-direction:column;gap:8px}
+.dl button{width:100%}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#000c;color:#fff;padding:10px 16px;border-radius:10px;z-index:50;font-size:14px;max-width:90%}
+.kv{display:grid;grid-template-columns:auto auto;gap:6px 10px;align-items:center}
+</style>
+</head>
+<body>
+<header>
+  <h1>BarPath</h1><span class="sub">траектория и скорость штанги, углы в суставах</span>
+</header>
+<main>
+
+<!-- 1. Старт -->
+<section id="s-start">
+  <div class="card">
+    <h2>1. Упражнение</h2>
+    <div class="seg" id="exSeg">
+      <button data-v="bench">Жим лёжа</button><button data-v="squat" class="on">Приседание</button><button data-v="deadlift">Становая тяга</button>
+    </div>
+  </div>
+  <div class="card">
+    <h2>2. Видео</h2>
+    <label class="file" id="fileBox">
+      <b>Выбрать видео подхода</b>
+      <span class="mut small" id="fileName">снято сбоку, блин виден целиком, камера неподвижна</span>
+      <input type="file" id="fileIn" accept="video/*,.mp4,.mov,.m4v,.webm" class="vh">
+    </label>
+  </div>
+  <div class="card">
+    <h2>3. Настройки</h2>
+    <div class="row" style="gap:18px">
+      <label class="f">Диаметр крайнего блина, мм<input type="number" id="plateMM" value="450" min="100" max="600" step="1"></label>
+      <label class="f">Углы в суставах
+        <select id="anglesMode"><option value="manual">ставлю точки сам</option><option value="none">не считать</option></select>
+      </label>
+      <label class="f">Камера стояла
+        <select id="camWhere"><option value="level">примерно на уровне штанги</option><option value="down">выше, смотрела вниз</option><option value="up">ниже (на полу), смотрела вверх</option></select>
+      </label>
+      <label class="f">Камера телефона
+        <select id="lens"><option value="26">основная (1×)</option><option value="13">широкая (0,5×)</option><option value="52">2×</option><option value="77">3×</option></select>
+      </label>
+    </div>
+    <p class="mut small" style="margin:10px 0 0">Стандартный блин 20/25 кг и бампер — 450 мм. Наклон и поворот камеры программа сама определит по тому, насколько блин в кадре похож на овал. Положение и объектив камеры помогают ей не ошибиться.</p>
+  </div>
+  <button class="pri" id="startBtn" disabled style="width:100%;padding:14px">Начать</button>
+</section>
+
+<!-- 2. Загрузка -->
+<section id="s-load" class="hidden">
+  <div class="card">
+    <h2 id="loadTitle">Читаю видео…</h2>
+    <div class="prog"><div id="loadBar"></div></div>
+    <p class="mut small" id="loadNote">Видео проигрывается один раз целиком, не закрывай страницу и не сворачивай браузер.</p>
+    <div id="loadVideo"></div>
+  </div>
+</section>
+
+<!-- 3. Блин -->
+<section id="s-plate" class="hidden">
+  <div class="ed">
+    <div class="left">
+      <div class="stage" id="plateStage"><canvas id="plateCv"></canvas></div>
+    </div>
+    <div class="panel">
+      <h3 id="plateQ">Зелёный круг — блин на штанге?</h3>
+      <div class="mut small" id="plateInfo"></div>
+      <button class="ok" id="plateYes">Да, это блин</button>
+      <button id="plateNext">Другой круг</button>
+      <button id="plateManual">Обвести блин вручную</button>
+      <div class="note small hidden" id="plateManualNote">Нажми в центр блина и, не отпуская, тяни до его края.</div>
+      <hr style="border:0;border-top:1px solid var(--line);width:100%">
+      <h3>Завал горизонта (по желанию)</h3>
+      <div class="mut small">Если телефон стоял криво, отметь что-то отвесное: стойку, косяк двери, угол стены. Нажми на верх и на низ этой линии.</div>
+      <div class="row"><button class="sm" id="vertBtn">Отметить вертикаль</button><button class="sm" id="vertClear">Сбросить</button></div>
+      <div class="small" id="vertInfo"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 4. Точки -->
+<section id="s-points" class="hidden">
+  <div class="ed">
+    <div class="left">
+      <div class="stage" id="edStage"><canvas id="edCv"></canvas>
+        <div class="overlay hidden" id="edBusy"><div class="box"><b id="edBusyText">Веду точки по видео…</b><div class="prog" style="margin:10px 0 6px"><div id="edBusyBar"></div></div><div class="mut small">Подожди: пока программа считает, нажатия не принимаются.</div></div></div>
+      </div>
+      <canvas class="tl" id="tlCv"></canvas>
+    </div>
+    <div class="panel">
+      <div class="row" style="justify-content:space-between"><h3>Разметка точек</h3><span class="mut small" id="edFrame"></span></div>
+      <div class="navb"><button id="bB10">−10</button><button id="bB1">◀</button><button id="bPlay">▶</button><button id="bF1">▶︎|</button><button id="bF10">+10</button></div>
+      <div class="pts" id="ptList"></div>
+      <div class="note small" id="ptHint"></div>
+      <button class="sm" id="bRemove">Убрать правку этой точки на этом кадре</button>
+      <div><h3 style="margin-bottom:6px">Углы на этом кадре</h3><div class="ang" id="angNow"></div></div>
+      <div class="note warn small hidden" id="edMsg"></div>
+      <button class="ok" id="edDone">Готово — считать</button>
+      <details><summary>Как размечать</summary><ul>
+        <li>Нажми на видео — поставится выбранная точка. Сначала поставь все точки на первом кадре.</li>
+        <li>Программа сама ведёт точки по всему видео. Пролистай и, где точка съехала, перетащи её — ведение пересчитается.</li>
+        <li>Обычно хватает поправить низ и верх каждого повтора.</li>
+        <li>■ — твоя точка, ● — дотянута программой. Цветные отметки на полосе — кадры с твоими правками.</li>
+        <li>Клавиши: A/D или ←/→ — кадр, Q/E — ±10, пробел — пуск, 1–4 — выбрать точку, X — убрать правку, Enter — готово.</li>
+      </ul></details>
+    </div>
+  </div>
+</section>
+
+<!-- 5. Результат -->
+<section id="s-result" class="hidden">
+  <div class="res">
+    <div class="col">
+      <img id="repImg" alt="Отчёт">
+      <video id="outVideo" controls playsinline class="hidden"></video>
+    </div>
+    <div class="col">
+      <div class="panel">
+        <h3>Скачать</h3>
+        <div class="dl">
+          <button class="pri" id="dlPng">Картинка с графиками (PNG)</button>
+          <button class="pri" id="dlVid" disabled>Видео с траекторией и точками</button>
+          <div class="prog hidden" id="vidProgWrap"><div id="vidProg"></div></div>
+          <button id="dlCsv">Данные по кадрам (CSV для Excel)</button>
+        </div>
+        <div class="mut small" id="dlNote"></div>
+      </div>
+      <div class="panel">
+        <h3>Итог</h3>
+        <pre id="sumText"></pre>
+      </div>
+      <div class="panel">
+        <h3>Камера</h3>
+        <div class="small" id="camInfo"></div>
+        <label class="f">Камера стояла
+          <select id="camWhere2"><option value="level">примерно на уровне штанги</option><option value="down">выше, смотрела вниз</option><option value="up">ниже (на полу), смотрела вверх</option></select>
+        </label>
+        <details id="camDet"><summary>Поправить вручную</summary>
+          <div class="col" style="margin-top:10px">
+            <div class="kv">
+              <span>Наклон вниз, °</span><input type="number" id="camPitch" step="0.5">
+              <span>Поворот вбок, °</span><input type="number" id="camYaw" step="0.5">
+              <span>Завал горизонта, °</span><input type="number" id="camRoll" step="0.5">
+            </div>
+            <div class="mut small">Наклон вниз: камера смотрит сверху вниз (+) или снизу вверх (−). Поворот вбок: камера смотрит не строго сбоку. Завал: телефон стоял криво.</div>
+            <div class="note small">Помощник по высоте: камера стоит выше грифа на <input type="number" id="hDiff" style="width:70px" value="0"> см, до грифа <input type="number" id="hDist" style="width:70px" value="3" step="0.1"> м и наведена на штангу → <button class="sm" id="hCalc">посчитать наклон</button></div>
+            <div class="row"><button class="sm pri" id="camApply">Пересчитать</button><button class="sm" id="camAuto">Вернуть авто</button><button class="sm" id="camOff">Без поправки</button></div>
+          </div>
+        </details>
+      </div>
+      <div class="row">
+        <button id="backPoints">Поправить точки</button>
+        <button id="newVideo">Новое видео</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+<script>
+/* mp4-muxer 5.2.2 — MIT License, Copyright (c) 2023 Vanilagy */
+"use strict";
+var Mp4Muxer = (() => {
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+  var __accessCheck = (obj, member, msg) => {
+    if (!member.has(obj))
+      throw TypeError("Cannot " + msg);
+  };
+  var __privateGet = (obj, member, getter) => {
+    __accessCheck(obj, member, "read from private field");
+    return getter ? getter.call(obj) : member.get(obj);
+  };
+  var __privateAdd = (obj, member, value) => {
+    if (member.has(obj))
+      throw TypeError("Cannot add the same private member more than once");
+    member instanceof WeakSet ? member.add(obj) : member.set(obj, value);
+  };
+  var __privateSet = (obj, member, value, setter) => {
+    __accessCheck(obj, member, "write to private field");
+    setter ? setter.call(obj, value) : member.set(obj, value);
+    return value;
+  };
+  var __privateWrapper = (obj, member, setter, getter) => ({
+    set _(value) {
+      __privateSet(obj, member, value, setter);
+    },
+    get _() {
+      return __privateGet(obj, member, getter);
+    }
+  });
+  var __privateMethod = (obj, member, method) => {
+    __accessCheck(obj, member, "access private method");
+    return method;
+  };
+
+  // src/index.ts
+  var src_exports = {};
+  __export(src_exports, {
+    ArrayBufferTarget: () => ArrayBufferTarget,
+    FileSystemWritableFileStreamTarget: () => FileSystemWritableFileStreamTarget,
+    Muxer: () => Muxer,
+    StreamTarget: () => StreamTarget
+  });
+
+  // src/misc.ts
+  var bytes = new Uint8Array(8);
+  var view = new DataView(bytes.buffer);
+  var u8 = (value) => {
+    return [(value % 256 + 256) % 256];
+  };
+  var u16 = (value) => {
+    view.setUint16(0, value, false);
+    return [bytes[0], bytes[1]];
+  };
+  var i16 = (value) => {
+    view.setInt16(0, value, false);
+    return [bytes[0], bytes[1]];
+  };
+  var u24 = (value) => {
+    view.setUint32(0, value, false);
+    return [bytes[1], bytes[2], bytes[3]];
+  };
+  var u32 = (value) => {
+    view.setUint32(0, value, false);
+    return [bytes[0], bytes[1], bytes[2], bytes[3]];
+  };
+  var i32 = (value) => {
+    view.setInt32(0, value, false);
+    return [bytes[0], bytes[1], bytes[2], bytes[3]];
+  };
+  var u64 = (value) => {
+    view.setUint32(0, Math.floor(value / 2 ** 32), false);
+    view.setUint32(4, value, false);
+    return [bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7]];
+  };
+  var fixed_8_8 = (value) => {
+    view.setInt16(0, 2 ** 8 * value, false);
+    return [bytes[0], bytes[1]];
+  };
+  var fixed_16_16 = (value) => {
+    view.setInt32(0, 2 ** 16 * value, false);
+    return [bytes[0], bytes[1], bytes[2], bytes[3]];
+  };
+  var fixed_2_30 = (value) => {
+    view.setInt32(0, 2 ** 30 * value, false);
+    return [bytes[0], bytes[1], bytes[2], bytes[3]];
+  };
+  var ascii = (text, nullTerminated = false) => {
+    let bytes2 = Array(text.length).fill(null).map((_, i) => text.charCodeAt(i));
+    if (nullTerminated)
+      bytes2.push(0);
+    return bytes2;
+  };
+  var last = (arr) => {
+    return arr && arr[arr.length - 1];
+  };
+  var lastPresentedSample = (samples) => {
+    let result = void 0;
+    for (let sample of samples) {
+      if (!result || sample.presentationTimestamp > result.presentationTimestamp) {
+        result = sample;
+      }
+    }
+    return result;
+  };
+  var intoTimescale = (timeInSeconds, timescale, round = true) => {
+    let value = timeInSeconds * timescale;
+    return round ? Math.round(value) : value;
+  };
+  var rotationMatrix = (rotationInDegrees) => {
+    let theta = rotationInDegrees * (Math.PI / 180);
+    let cosTheta = Math.cos(theta);
+    let sinTheta = Math.sin(theta);
+    return [
+      cosTheta,
+      sinTheta,
+      0,
+      -sinTheta,
+      cosTheta,
+      0,
+      0,
+      0,
+      1
+    ];
+  };
+  var IDENTITY_MATRIX = rotationMatrix(0);
+  var matrixToBytes = (matrix) => {
+    return [
+      fixed_16_16(matrix[0]),
+      fixed_16_16(matrix[1]),
+      fixed_2_30(matrix[2]),
+      fixed_16_16(matrix[3]),
+      fixed_16_16(matrix[4]),
+      fixed_2_30(matrix[5]),
+      fixed_16_16(matrix[6]),
+      fixed_16_16(matrix[7]),
+      fixed_2_30(matrix[8])
+    ];
+  };
+  var deepClone = (x) => {
+    if (!x)
+      return x;
+    if (typeof x !== "object")
+      return x;
+    if (Array.isArray(x))
+      return x.map(deepClone);
+    return Object.fromEntries(Object.entries(x).map(([key, value]) => [key, deepClone(value)]));
+  };
+  var isU32 = (value) => {
+    return value >= 0 && value < 2 ** 32;
+  };
+
+  // src/box.ts
+  var box = (type, contents, children) => ({
+    type,
+    contents: contents && new Uint8Array(contents.flat(10)),
+    children
+  });
+  var fullBox = (type, version, flags, contents, children) => box(
+    type,
+    [u8(version), u24(flags), contents ?? []],
+    children
+  );
+  var ftyp = (details) => {
+    let minorVersion = 512;
+    if (details.fragmented)
+      return box("ftyp", [
+        ascii("iso5"),
+        // Major brand
+        u32(minorVersion),
+        // Minor version
+        // Compatible brands
+        ascii("iso5"),
+        ascii("iso6"),
+        ascii("mp41")
+      ]);
+    return box("ftyp", [
+      ascii("isom"),
+      // Major brand
+      u32(minorVersion),
+      // Minor version
+      // Compatible brands
+      ascii("isom"),
+      details.holdsAvc ? ascii("avc1") : [],
+      ascii("mp41")
+    ]);
+  };
+  var mdat = (reserveLargeSize) => ({ type: "mdat", largeSize: reserveLargeSize });
+  var free = (size) => ({ type: "free", size });
+  var moov = (tracks, creationTime, fragmented = false) => box("moov", null, [
+    mvhd(creationTime, tracks),
+    ...tracks.map((x) => trak(x, creationTime)),
+    fragmented ? mvex(tracks) : null
+  ]);
+  var mvhd = (creationTime, tracks) => {
+    let duration = intoTimescale(Math.max(
+      0,
+      ...tracks.filter((x) => x.samples.length > 0).map((x) => {
+        const lastSample = lastPresentedSample(x.samples);
+        return lastSample.presentationTimestamp + lastSample.duration;
+      })
+    ), GLOBAL_TIMESCALE);
+    let nextTrackId = Math.max(...tracks.map((x) => x.id)) + 1;
+    let needsU64 = !isU32(creationTime) || !isU32(duration);
+    let u32OrU64 = needsU64 ? u64 : u32;
+    return fullBox("mvhd", +needsU64, 0, [
+      u32OrU64(creationTime),
+      // Creation time
+      u32OrU64(creationTime),
+      // Modification time
+      u32(GLOBAL_TIMESCALE),
+      // Timescale
+      u32OrU64(duration),
+      // Duration
+      fixed_16_16(1),
+      // Preferred rate
+      fixed_8_8(1),
+      // Preferred volume
+      Array(10).fill(0),
+      // Reserved
+      matrixToBytes(IDENTITY_MATRIX),
+      // Matrix
+      Array(24).fill(0),
+      // Pre-defined
+      u32(nextTrackId)
+      // Next track ID
+    ]);
+  };
+  var trak = (track, creationTime) => box("trak", null, [
+    tkhd(track, creationTime),
+    mdia(track, creationTime)
+  ]);
+  var tkhd = (track, creationTime) => {
+    let lastSample = lastPresentedSample(track.samples);
+    let durationInGlobalTimescale = intoTimescale(
+      lastSample ? lastSample.presentationTimestamp + lastSample.duration : 0,
+      GLOBAL_TIMESCALE
+    );
+    let needsU64 = !isU32(creationTime) || !isU32(durationInGlobalTimescale);
+    let u32OrU64 = needsU64 ? u64 : u32;
+    let matrix;
+    if (track.info.type === "video") {
+      matrix = typeof track.info.rotation === "number" ? rotationMatrix(track.info.rotation) : track.info.rotation;
+    } else {
+      matrix = IDENTITY_MATRIX;
+    }
+    return fullBox("tkhd", +needsU64, 3, [
+      u32OrU64(creationTime),
+      // Creation time
+      u32OrU64(creationTime),
+      // Modification time
+      u32(track.id),
+      // Track ID
+      u32(0),
+      // Reserved
+      u32OrU64(durationInGlobalTimescale),
+      // Duration
+      Array(8).fill(0),
+      // Reserved
+      u16(0),
+      // Layer
+      u16(0),
+      // Alternate group
+      fixed_8_8(track.info.type === "audio" ? 1 : 0),
+      // Volume
+      u16(0),
+      // Reserved
+      matrixToBytes(matrix),
+      // Matrix
+      fixed_16_16(track.info.type === "video" ? track.info.width : 0),
+      // Track width
+      fixed_16_16(track.info.type === "video" ? track.info.height : 0)
+      // Track height
+    ]);
+  };
+  var mdia = (track, creationTime) => box("mdia", null, [
+    mdhd(track, creationTime),
+    hdlr(track.info.type === "video" ? "vide" : "soun"),
+    minf(track)
+  ]);
+  var mdhd = (track, creationTime) => {
+    let lastSample = lastPresentedSample(track.samples);
+    let localDuration = intoTimescale(
+      lastSample ? lastSample.presentationTimestamp + lastSample.duration : 0,
+      track.timescale
+    );
+    let needsU64 = !isU32(creationTime) || !isU32(localDuration);
+    let u32OrU64 = needsU64 ? u64 : u32;
+    return fullBox("mdhd", +needsU64, 0, [
+      u32OrU64(creationTime),
+      // Creation time
+      u32OrU64(creationTime),
+      // Modification time
+      u32(track.timescale),
+      // Timescale
+      u32OrU64(localDuration),
+      // Duration
+      u16(21956),
+      // Language ("und", undetermined)
+      u16(0)
+      // Quality
+    ]);
+  };
+  var hdlr = (componentSubtype) => fullBox("hdlr", 0, 0, [
+    ascii("mhlr"),
+    // Component type
+    ascii(componentSubtype),
+    // Component subtype
+    u32(0),
+    // Component manufacturer
+    u32(0),
+    // Component flags
+    u32(0),
+    // Component flags mask
+    ascii("mp4-muxer-hdlr", true)
+    // Component name
+  ]);
+  var minf = (track) => box("minf", null, [
+    track.info.type === "video" ? vmhd() : smhd(),
+    dinf(),
+    stbl(track)
+  ]);
+  var vmhd = () => fullBox("vmhd", 0, 1, [
+    u16(0),
+    // Graphics mode
+    u16(0),
+    // Opcolor R
+    u16(0),
+    // Opcolor G
+    u16(0)
+    // Opcolor B
+  ]);
+  var smhd = () => fullBox("smhd", 0, 0, [
+    u16(0),
+    // Balance
+    u16(0)
+    // Reserved
+  ]);
+  var dinf = () => box("dinf", null, [
+    dref()
+  ]);
+  var dref = () => fullBox("dref", 0, 0, [
+    u32(1)
+    // Entry count
+  ], [
+    url()
+  ]);
+  var url = () => fullBox("url ", 0, 1);
+  var stbl = (track) => {
+    const needsCtts = track.compositionTimeOffsetTable.length > 1 || track.compositionTimeOffsetTable.some((x) => x.sampleCompositionTimeOffset !== 0);
+    return box("stbl", null, [
+      stsd(track),
+      stts(track),
+      stss(track),
+      stsc(track),
+      stsz(track),
+      stco(track),
+      needsCtts ? ctts(track) : null
+    ]);
+  };
+  var stsd = (track) => fullBox("stsd", 0, 0, [
+    u32(1)
+    // Entry count
+  ], [
+    track.info.type === "video" ? videoSampleDescription(
+      VIDEO_CODEC_TO_BOX_NAME[track.info.codec],
+      track
+    ) : soundSampleDescription(
+      AUDIO_CODEC_TO_BOX_NAME[track.info.codec],
+      track
+    )
+  ]);
+  var videoSampleDescription = (compressionType, track) => box(compressionType, [
+    Array(6).fill(0),
+    // Reserved
+    u16(1),
+    // Data reference index
+    u16(0),
+    // Pre-defined
+    u16(0),
+    // Reserved
+    Array(12).fill(0),
+    // Pre-defined
+    u16(track.info.width),
+    // Width
+    u16(track.info.height),
+    // Height
+    u32(4718592),
+    // Horizontal resolution
+    u32(4718592),
+    // Vertical resolution
+    u32(0),
+    // Reserved
+    u16(1),
+    // Frame count
+    Array(32).fill(0),
+    // Compressor name
+    u16(24),
+    // Depth
+    i16(65535)
+    // Pre-defined
+  ], [
+    VIDEO_CODEC_TO_CONFIGURATION_BOX[track.info.codec](track),
+    track.info.decoderConfig.colorSpace ? colr(track) : null
+  ]);
+  var COLOR_PRIMARIES_MAP = {
+    "bt709": 1,
+    // ITU-R BT.709
+    "bt470bg": 5,
+    // ITU-R BT.470BG
+    "smpte170m": 6
+    // ITU-R BT.601 525 - SMPTE 170M
+  };
+  var TRANSFER_CHARACTERISTICS_MAP = {
+    "bt709": 1,
+    // ITU-R BT.709
+    "smpte170m": 6,
+    // SMPTE 170M
+    "iec61966-2-1": 13
+    // IEC 61966-2-1
+  };
+  var MATRIX_COEFFICIENTS_MAP = {
+    "rgb": 0,
+    // Identity
+    "bt709": 1,
+    // ITU-R BT.709
+    "bt470bg": 5,
+    // ITU-R BT.470BG
+    "smpte170m": 6
+    // SMPTE 170M
+  };
+  var colr = (track) => box("colr", [
+    ascii("nclx"),
+    // Colour type
+    u16(COLOR_PRIMARIES_MAP[track.info.decoderConfig.colorSpace.primaries]),
+    // Colour primaries
+    u16(TRANSFER_CHARACTERISTICS_MAP[track.info.decoderConfig.colorSpace.transfer]),
+    // Transfer characteristics
+    u16(MATRIX_COEFFICIENTS_MAP[track.info.decoderConfig.colorSpace.matrix]),
+    // Matrix coefficients
+    u8((track.info.decoderConfig.colorSpace.fullRange ? 1 : 0) << 7)
+    // Full range flag
+  ]);
+  var avcC = (track) => track.info.decoderConfig && box("avcC", [
+    // For AVC, description is an AVCDecoderConfigurationRecord, so nothing else to do here
+    ...new Uint8Array(track.info.decoderConfig.description)
+  ]);
+  var hvcC = (track) => track.info.decoderConfig && box("hvcC", [
+    // For HEVC, description is a HEVCDecoderConfigurationRecord, so nothing else to do here
+    ...new Uint8Array(track.info.decoderConfig.description)
+  ]);
+  var vpcC = (track) => {
+    if (!track.info.decoderConfig) {
+      return null;
+    }
+    let decoderConfig = track.info.decoderConfig;
+    if (!decoderConfig.colorSpace) {
+      throw new Error(`'colorSpace' is required in the decoder config for VP9.`);
+    }
+    let parts = decoderConfig.codec.split(".");
+    let profile = Number(parts[1]);
+    let level = Number(parts[2]);
+    let bitDepth = Number(parts[3]);
+    let chromaSubsampling = 0;
+    let thirdByte = (bitDepth << 4) + (chromaSubsampling << 1) + Number(decoderConfig.colorSpace.fullRange);
+    let colourPrimaries = 2;
+    let transferCharacteristics = 2;
+    let matrixCoefficients = 2;
+    return fullBox("vpcC", 1, 0, [
+      u8(profile),
+      // Profile
+      u8(level),
+      // Level
+      u8(thirdByte),
+      // Bit depth, chroma subsampling, full range
+      u8(colourPrimaries),
+      // Colour primaries
+      u8(transferCharacteristics),
+      // Transfer characteristics
+      u8(matrixCoefficients),
+      // Matrix coefficients
+      u16(0)
+      // Codec initialization data size
+    ]);
+  };
+  var av1C = () => {
+    let marker = 1;
+    let version = 1;
+    let firstByte = (marker << 7) + version;
+    return box("av1C", [
+      firstByte,
+      0,
+      0,
+      0
+    ]);
+  };
+  var soundSampleDescription = (compressionType, track) => box(compressionType, [
+    Array(6).fill(0),
+    // Reserved
+    u16(1),
+    // Data reference index
+    u16(0),
+    // Version
+    u16(0),
+    // Revision level
+    u32(0),
+    // Vendor
+    u16(track.info.numberOfChannels),
+    // Number of channels
+    u16(16),
+    // Sample size (bits)
+    u16(0),
+    // Compression ID
+    u16(0),
+    // Packet size
+    fixed_16_16(track.info.sampleRate)
+    // Sample rate
+  ], [
+    AUDIO_CODEC_TO_CONFIGURATION_BOX[track.info.codec](track)
+  ]);
+  var esds = (track) => {
+    let description = new Uint8Array(track.info.decoderConfig.description);
+    return fullBox("esds", 0, 0, [
+      // https://stackoverflow.com/a/54803118
+      u32(58753152),
+      // TAG(3) = Object Descriptor ([2])
+      u8(32 + description.byteLength),
+      // length of this OD (which includes the next 2 tags)
+      u16(1),
+      // ES_ID = 1
+      u8(0),
+      // flags etc = 0
+      u32(75530368),
+      // TAG(4) = ES Descriptor ([2]) embedded in above OD
+      u8(18 + description.byteLength),
+      // length of this ESD
+      u8(64),
+      // MPEG-4 Audio
+      u8(21),
+      // stream type(6bits)=5 audio, flags(2bits)=1
+      u24(0),
+      // 24bit buffer size
+      u32(130071),
+      // max bitrate
+      u32(130071),
+      // avg bitrate
+      u32(92307584),
+      // TAG(5) = ASC ([2],[3]) embedded in above OD
+      u8(description.byteLength),
+      // length
+      ...description,
+      u32(109084800),
+      // TAG(6)
+      u8(1),
+      // length
+      u8(2)
+      // data
+    ]);
+  };
+  var dOps = (track) => {
+    let preskip = 3840;
+    let gain = 0;
+    const description = track.info.decoderConfig?.description;
+    if (description) {
+      if (description.byteLength < 18) {
+        throw new TypeError("Invalid decoder description provided for Opus; must be at least 18 bytes long.");
+      }
+      const view2 = ArrayBuffer.isView(description) ? new DataView(description.buffer, description.byteOffset, description.byteLength) : new DataView(description);
+      preskip = view2.getUint16(10, true);
+      gain = view2.getInt16(14, true);
+    }
+    return box("dOps", [
+      u8(0),
+      // Version
+      u8(track.info.numberOfChannels),
+      // OutputChannelCount
+      u16(preskip),
+      u32(track.info.sampleRate),
+      // InputSampleRate
+      fixed_8_8(gain),
+      // OutputGain
+      u8(0)
+      // ChannelMappingFamily
+    ]);
+  };
+  var stts = (track) => {
+    return fullBox("stts", 0, 0, [
+      u32(track.timeToSampleTable.length),
+      // Number of entries
+      track.timeToSampleTable.map((x) => [
+        // Time-to-sample table
+        u32(x.sampleCount),
+        // Sample count
+        u32(x.sampleDelta)
+        // Sample duration
+      ])
+    ]);
+  };
+  var stss = (track) => {
+    if (track.samples.every((x) => x.type === "key"))
+      return null;
+    let keySamples = [...track.samples.entries()].filter(([, sample]) => sample.type === "key");
+    return fullBox("stss", 0, 0, [
+      u32(keySamples.length),
+      // Number of entries
+      keySamples.map(([index]) => u32(index + 1))
+      // Sync sample table
+    ]);
+  };
+  var stsc = (track) => {
+    return fullBox("stsc", 0, 0, [
+      u32(track.compactlyCodedChunkTable.length),
+      // Number of entries
+      track.compactlyCodedChunkTable.map((x) => [
+        // Sample-to-chunk table
+        u32(x.firstChunk),
+        // First chunk
+        u32(x.samplesPerChunk),
+        // Samples per chunk
+        u32(1)
+        // Sample description index
+      ])
+    ]);
+  };
+  var stsz = (track) => fullBox("stsz", 0, 0, [
+    u32(0),
+    // Sample size (0 means non-constant size)
+    u32(track.samples.length),
+    // Number of entries
+    track.samples.map((x) => u32(x.size))
+    // Sample size table
+  ]);
+  var stco = (track) => {
+    if (track.finalizedChunks.length > 0 && last(track.finalizedChunks).offset >= 2 ** 32) {
+      return fullBox("co64", 0, 0, [
+        u32(track.finalizedChunks.length),
+        // Number of entries
+        track.finalizedChunks.map((x) => u64(x.offset))
+        // Chunk offset table
+      ]);
+    }
+    return fullBox("stco", 0, 0, [
+      u32(track.finalizedChunks.length),
+      // Number of entries
+      track.finalizedChunks.map((x) => u32(x.offset))
+      // Chunk offset table
+    ]);
+  };
+  var ctts = (track) => {
+    return fullBox("ctts", 0, 0, [
+      u32(track.compositionTimeOffsetTable.length),
+      // Number of entries
+      track.compositionTimeOffsetTable.map((x) => [
+        // Time-to-sample table
+        u32(x.sampleCount),
+        // Sample count
+        u32(x.sampleCompositionTimeOffset)
+        // Sample offset
+      ])
+    ]);
+  };
+  var mvex = (tracks) => {
+    return box("mvex", null, tracks.map(trex));
+  };
+  var trex = (track) => {
+    return fullBox("trex", 0, 0, [
+      u32(track.id),
+      // Track ID
+      u32(1),
+      // Default sample description index
+      u32(0),
+      // Default sample duration
+      u32(0),
+      // Default sample size
+      u32(0)
+      // Default sample flags
+    ]);
+  };
+  var moof = (sequenceNumber, tracks) => {
+    return box("moof", null, [
+      mfhd(sequenceNumber),
+      ...tracks.map(traf)
+    ]);
+  };
+  var mfhd = (sequenceNumber) => {
+    return fullBox("mfhd", 0, 0, [
+      u32(sequenceNumber)
+      // Sequence number
+    ]);
+  };
+  var fragmentSampleFlags = (sample) => {
+    let byte1 = 0;
+    let byte2 = 0;
+    let byte3 = 0;
+    let byte4 = 0;
+    let sampleIsDifferenceSample = sample.type === "delta";
+    byte2 |= +sampleIsDifferenceSample;
+    if (sampleIsDifferenceSample) {
+      byte1 |= 1;
+    } else {
+      byte1 |= 2;
+    }
+    return byte1 << 24 | byte2 << 16 | byte3 << 8 | byte4;
+  };
+  var traf = (track) => {
+    return box("traf", null, [
+      tfhd(track),
+      tfdt(track),
+      trun(track)
+    ]);
+  };
+  var tfhd = (track) => {
+    let tfFlags = 0;
+    tfFlags |= 8;
+    tfFlags |= 16;
+    tfFlags |= 32;
+    tfFlags |= 131072;
+    let referenceSample = track.currentChunk.samples[1] ?? track.currentChunk.samples[0];
+    let referenceSampleInfo = {
+      duration: referenceSample.timescaleUnitsToNextSample,
+      size: referenceSample.size,
+      flags: fragmentSampleFlags(referenceSample)
+    };
+    return fullBox("tfhd", 0, tfFlags, [
+      u32(track.id),
+      // Track ID
+      u32(referenceSampleInfo.duration),
+      // Default sample duration
+      u32(referenceSampleInfo.size),
+      // Default sample size
+      u32(referenceSampleInfo.flags)
+      // Default sample flags
+    ]);
+  };
+  var tfdt = (track) => {
+    return fullBox("tfdt", 1, 0, [
+      u64(intoTimescale(track.currentChunk.startTimestamp, track.timescale))
+      // Base Media Decode Time
+    ]);
+  };
+  var trun = (track) => {
+    let allSampleDurations = track.currentChunk.samples.map((x) => x.timescaleUnitsToNextSample);
+    let allSampleSizes = track.currentChunk.samples.map((x) => x.size);
+    let allSampleFlags = track.currentChunk.samples.map(fragmentSampleFlags);
+    let allSampleCompositionTimeOffsets = track.currentChunk.samples.map((x) => intoTimescale(x.presentationTimestamp - x.decodeTimestamp, track.timescale));
+    let uniqueSampleDurations = new Set(allSampleDurations);
+    let uniqueSampleSizes = new Set(allSampleSizes);
+    let uniqueSampleFlags = new Set(allSampleFlags);
+    let uniqueSampleCompositionTimeOffsets = new Set(allSampleCompositionTimeOffsets);
+    let firstSampleFlagsPresent = uniqueSampleFlags.size === 2 && allSampleFlags[0] !== allSampleFlags[1];
+    let sampleDurationPresent = uniqueSampleDurations.size > 1;
+    let sampleSizePresent = uniqueSampleSizes.size > 1;
+    let sampleFlagsPresent = !firstSampleFlagsPresent && uniqueSampleFlags.size > 1;
+    let sampleCompositionTimeOffsetsPresent = uniqueSampleCompositionTimeOffsets.size > 1 || [...uniqueSampleCompositionTimeOffsets].some((x) => x !== 0);
+    let flags = 0;
+    flags |= 1;
+    flags |= 4 * +firstSampleFlagsPresent;
+    flags |= 256 * +sampleDurationPresent;
+    flags |= 512 * +sampleSizePresent;
+    flags |= 1024 * +sampleFlagsPresent;
+    flags |= 2048 * +sampleCompositionTimeOffsetsPresent;
+    return fullBox("trun", 1, flags, [
+      u32(track.currentChunk.samples.length),
+      // Sample count
+      u32(track.currentChunk.offset - track.currentChunk.moofOffset || 0),
+      // Data offset
+      firstSampleFlagsPresent ? u32(allSampleFlags[0]) : [],
+      track.currentChunk.samples.map((_, i) => [
+        sampleDurationPresent ? u32(allSampleDurations[i]) : [],
+        // Sample duration
+        sampleSizePresent ? u32(allSampleSizes[i]) : [],
+        // Sample size
+        sampleFlagsPresent ? u32(allSampleFlags[i]) : [],
+        // Sample flags
+        // Sample composition time offsets
+        sampleCompositionTimeOffsetsPresent ? i32(allSampleCompositionTimeOffsets[i]) : []
+      ])
+    ]);
+  };
+  var mfra = (tracks) => {
+    return box("mfra", null, [
+      ...tracks.map(tfra),
+      mfro()
+    ]);
+  };
+  var tfra = (track, trackIndex) => {
+    let version = 1;
+    return fullBox("tfra", version, 0, [
+      u32(track.id),
+      // Track ID
+      u32(63),
+      // This specifies that traf number, trun number and sample number are 32-bit ints
+      u32(track.finalizedChunks.length),
+      // Number of entries
+      track.finalizedChunks.map((chunk) => [
+        u64(intoTimescale(chunk.startTimestamp, track.timescale)),
+        // Time
+        u64(chunk.moofOffset),
+        // moof offset
+        u32(trackIndex + 1),
+        // traf number
+        u32(1),
+        // trun number
+        u32(1)
+        // Sample number
+      ])
+    ]);
+  };
+  var mfro = () => {
+    return fullBox("mfro", 0, 0, [
+      // This value needs to be overwritten manually from the outside, where the actual size of the enclosing mfra box
+      // is known
+      u32(0)
+      // Size
+    ]);
+  };
+  var VIDEO_CODEC_TO_BOX_NAME = {
+    "avc": "avc1",
+    "hevc": "hvc1",
+    "vp9": "vp09",
+    "av1": "av01"
+  };
+  var VIDEO_CODEC_TO_CONFIGURATION_BOX = {
+    "avc": avcC,
+    "hevc": hvcC,
+    "vp9": vpcC,
+    "av1": av1C
+  };
+  var AUDIO_CODEC_TO_BOX_NAME = {
+    "aac": "mp4a",
+    "opus": "Opus"
+  };
+  var AUDIO_CODEC_TO_CONFIGURATION_BOX = {
+    "aac": esds,
+    "opus": dOps
+  };
+
+  // src/target.ts
+  var isTarget = Symbol("isTarget");
+  var Target = class {
+  };
+  isTarget;
+  var ArrayBufferTarget = class extends Target {
+    constructor() {
+      super(...arguments);
+      this.buffer = null;
+    }
+  };
+  var StreamTarget = class extends Target {
+    constructor(options) {
+      super();
+      this.options = options;
+      if (typeof options !== "object") {
+        throw new TypeError("StreamTarget requires an options object to be passed to its constructor.");
+      }
+      if (options.onData) {
+        if (typeof options.onData !== "function") {
+          throw new TypeError("options.onData, when provided, must be a function.");
+        }
+        if (options.onData.length < 2) {
+          throw new TypeError(
+            "options.onData, when provided, must be a function that takes in at least two arguments (data and position). Ignoring the position argument, which specifies the byte offset at which the data is to be written, can lead to broken outputs."
+          );
+        }
+      }
+      if (options.chunked !== void 0 && typeof options.chunked !== "boolean") {
+        throw new TypeError("options.chunked, when provided, must be a boolean.");
+      }
+      if (options.chunkSize !== void 0 && (!Number.isInteger(options.chunkSize) || options.chunkSize < 1024)) {
+        throw new TypeError("options.chunkSize, when provided, must be an integer and not smaller than 1024.");
+      }
+    }
+  };
+  var FileSystemWritableFileStreamTarget = class extends Target {
+    constructor(stream, options) {
+      super();
+      this.stream = stream;
+      this.options = options;
+      if (!(stream instanceof FileSystemWritableFileStream)) {
+        throw new TypeError("FileSystemWritableFileStreamTarget requires a FileSystemWritableFileStream instance.");
+      }
+      if (options !== void 0 && typeof options !== "object") {
+        throw new TypeError("FileSystemWritableFileStreamTarget's options, when provided, must be an object.");
+      }
+      if (options) {
+        if (options.chunkSize !== void 0 && (!Number.isInteger(options.chunkSize) || options.chunkSize <= 0)) {
+          throw new TypeError("options.chunkSize, when provided, must be a positive integer");
+        }
+      }
+    }
+  };
+
+  // src/writer.ts
+  var _helper, _helperView;
+  var Writer = class {
+    constructor() {
+      this.pos = 0;
+      __privateAdd(this, _helper, new Uint8Array(8));
+      __privateAdd(this, _helperView, new DataView(__privateGet(this, _helper).buffer));
+      /**
+       * Stores the position from the start of the file to where boxes elements have been written. This is used to
+       * rewrite/edit elements that were already added before, and to measure sizes of things.
+       */
+      this.offsets = /* @__PURE__ */ new WeakMap();
+    }
+    /** Sets the current position for future writes to a new one. */
+    seek(newPos) {
+      this.pos = newPos;
+    }
+    writeU32(value) {
+      __privateGet(this, _helperView).setUint32(0, value, false);
+      this.write(__privateGet(this, _helper).subarray(0, 4));
+    }
+    writeU64(value) {
+      __privateGet(this, _helperView).setUint32(0, Math.floor(value / 2 ** 32), false);
+      __privateGet(this, _helperView).setUint32(4, value, false);
+      this.write(__privateGet(this, _helper).subarray(0, 8));
+    }
+    writeAscii(text) {
+      for (let i = 0; i < text.length; i++) {
+        __privateGet(this, _helperView).setUint8(i % 8, text.charCodeAt(i));
+        if (i % 8 === 7)
+          this.write(__privateGet(this, _helper));
+      }
+      if (text.length % 8 !== 0) {
+        this.write(__privateGet(this, _helper).subarray(0, text.length % 8));
+      }
+    }
+    writeBox(box2) {
+      this.offsets.set(box2, this.pos);
+      if (box2.contents && !box2.children) {
+        this.writeBoxHeader(box2, box2.size ?? box2.contents.byteLength + 8);
+        this.write(box2.contents);
+      } else {
+        let startPos = this.pos;
+        this.writeBoxHeader(box2, 0);
+        if (box2.contents)
+          this.write(box2.contents);
+        if (box2.children) {
+          for (let child of box2.children)
+            if (child)
+              this.writeBox(child);
+        }
+        let endPos = this.pos;
+        let size = box2.size ?? endPos - startPos;
+        this.seek(startPos);
+        this.writeBoxHeader(box2, size);
+        this.seek(endPos);
+      }
+    }
+    writeBoxHeader(box2, size) {
+      this.writeU32(box2.largeSize ? 1 : size);
+      this.writeAscii(box2.type);
+      if (box2.largeSize)
+        this.writeU64(size);
+    }
+    measureBoxHeader(box2) {
+      return 8 + (box2.largeSize ? 8 : 0);
+    }
+    patchBox(box2) {
+      let endPos = this.pos;
+      this.seek(this.offsets.get(box2));
+      this.writeBox(box2);
+      this.seek(endPos);
+    }
+    measureBox(box2) {
+      if (box2.contents && !box2.children) {
+        let headerSize = this.measureBoxHeader(box2);
+        return headerSize + box2.contents.byteLength;
+      } else {
+        let result = this.measureBoxHeader(box2);
+        if (box2.contents)
+          result += box2.contents.byteLength;
+        if (box2.children) {
+          for (let child of box2.children)
+            if (child)
+              result += this.measureBox(child);
+        }
+        return result;
+      }
+    }
+  };
+  _helper = new WeakMap();
+  _helperView = new WeakMap();
+  var _target, _buffer, _bytes, _maxPos, _ensureSize, ensureSize_fn;
+  var ArrayBufferTargetWriter = class extends Writer {
+    constructor(target) {
+      super();
+      __privateAdd(this, _ensureSize);
+      __privateAdd(this, _target, void 0);
+      __privateAdd(this, _buffer, new ArrayBuffer(2 ** 16));
+      __privateAdd(this, _bytes, new Uint8Array(__privateGet(this, _buffer)));
+      __privateAdd(this, _maxPos, 0);
+      __privateSet(this, _target, target);
+    }
+    write(data) {
+      __privateMethod(this, _ensureSize, ensureSize_fn).call(this, this.pos + data.byteLength);
+      __privateGet(this, _bytes).set(data, this.pos);
+      this.pos += data.byteLength;
+      __privateSet(this, _maxPos, Math.max(__privateGet(this, _maxPos), this.pos));
+    }
+    finalize() {
+      __privateMethod(this, _ensureSize, ensureSize_fn).call(this, this.pos);
+      __privateGet(this, _target).buffer = __privateGet(this, _buffer).slice(0, Math.max(__privateGet(this, _maxPos), this.pos));
+    }
+  };
+  _target = new WeakMap();
+  _buffer = new WeakMap();
+  _bytes = new WeakMap();
+  _maxPos = new WeakMap();
+  _ensureSize = new WeakSet();
+  ensureSize_fn = function(size) {
+    let newLength = __privateGet(this, _buffer).byteLength;
+    while (newLength < size)
+      newLength *= 2;
+    if (newLength === __privateGet(this, _buffer).byteLength)
+      return;
+    let newBuffer = new ArrayBuffer(newLength);
+    let newBytes = new Uint8Array(newBuffer);
+    newBytes.set(__privateGet(this, _bytes), 0);
+    __privateSet(this, _buffer, newBuffer);
+    __privateSet(this, _bytes, newBytes);
+  };
+  var DEFAULT_CHUNK_SIZE = 2 ** 24;
+  var MAX_CHUNKS_AT_ONCE = 2;
+  var _target2, _sections, _chunked, _chunkSize, _chunks, _writeDataIntoChunks, writeDataIntoChunks_fn, _insertSectionIntoChunk, insertSectionIntoChunk_fn, _createChunk, createChunk_fn, _flushChunks, flushChunks_fn;
+  var StreamTargetWriter = class extends Writer {
+    constructor(target) {
+      super();
+      __privateAdd(this, _writeDataIntoChunks);
+      __privateAdd(this, _insertSectionIntoChunk);
+      __privateAdd(this, _createChunk);
+      __privateAdd(this, _flushChunks);
+      __privateAdd(this, _target2, void 0);
+      __privateAdd(this, _sections, []);
+      __privateAdd(this, _chunked, void 0);
+      __privateAdd(this, _chunkSize, void 0);
+      /**
+       * The data is divided up into fixed-size chunks, whose contents are first filled in RAM and then flushed out.
+       * A chunk is flushed if all of its contents have been written.
+       */
+      __privateAdd(this, _chunks, []);
+      __privateSet(this, _target2, target);
+      __privateSet(this, _chunked, target.options?.chunked ?? false);
+      __privateSet(this, _chunkSize, target.options?.chunkSize ?? DEFAULT_CHUNK_SIZE);
+    }
+    write(data) {
+      __privateGet(this, _sections).push({
+        data: data.slice(),
+        start: this.pos
+      });
+      this.pos += data.byteLength;
+    }
+    flush() {
+      if (__privateGet(this, _sections).length === 0)
+        return;
+      let chunks = [];
+      let sorted = [...__privateGet(this, _sections)].sort((a, b) => a.start - b.start);
+      chunks.push({
+        start: sorted[0].start,
+        size: sorted[0].data.byteLength
+      });
+      for (let i = 1; i < sorted.length; i++) {
+        let lastChunk = chunks[chunks.length - 1];
+        let section = sorted[i];
+        if (section.start <= lastChunk.start + lastChunk.size) {
+          lastChunk.size = Math.max(lastChunk.size, section.start + section.data.byteLength - lastChunk.start);
+        } else {
+          chunks.push({
+            start: section.start,
+            size: section.data.byteLength
+          });
+        }
+      }
+      for (let chunk of chunks) {
+        chunk.data = new Uint8Array(chunk.size);
+        for (let section of __privateGet(this, _sections)) {
+          if (chunk.start <= section.start && section.start < chunk.start + chunk.size) {
+            chunk.data.set(section.data, section.start - chunk.start);
+          }
+        }
+        if (__privateGet(this, _chunked)) {
+          __privateMethod(this, _writeDataIntoChunks, writeDataIntoChunks_fn).call(this, chunk.data, chunk.start);
+          __privateMethod(this, _flushChunks, flushChunks_fn).call(this);
+        } else {
+          __privateGet(this, _target2).options.onData?.(chunk.data, chunk.start);
+        }
+      }
+      __privateGet(this, _sections).length = 0;
+    }
+    finalize() {
+      if (__privateGet(this, _chunked)) {
+        __privateMethod(this, _flushChunks, flushChunks_fn).call(this, true);
+      }
+    }
+  };
+  _target2 = new WeakMap();
+  _sections = new WeakMap();
+  _chunked = new WeakMap();
+  _chunkSize = new WeakMap();
+  _chunks = new WeakMap();
+  _writeDataIntoChunks = new WeakSet();
+  writeDataIntoChunks_fn = function(data, position) {
+    let chunkIndex = __privateGet(this, _chunks).findIndex((x) => x.start <= position && position < x.start + __privateGet(this, _chunkSize));
+    if (chunkIndex === -1)
+      chunkIndex = __privateMethod(this, _createChunk, createChunk_fn).call(this, position);
+    let chunk = __privateGet(this, _chunks)[chunkIndex];
+    let relativePosition = position - chunk.start;
+    let toWrite = data.subarray(0, Math.min(__privateGet(this, _chunkSize) - relativePosition, data.byteLength));
+    chunk.data.set(toWrite, relativePosition);
+    let section = {
+      start: relativePosition,
+      end: relativePosition + toWrite.byteLength
+    };
+    __privateMethod(this, _insertSectionIntoChunk, insertSectionIntoChunk_fn).call(this, chunk, section);
+    if (chunk.written[0].start === 0 && chunk.written[0].end === __privateGet(this, _chunkSize)) {
+      chunk.shouldFlush = true;
+    }
+    if (__privateGet(this, _chunks).length > MAX_CHUNKS_AT_ONCE) {
+      for (let i = 0; i < __privateGet(this, _chunks).length - 1; i++) {
+        __privateGet(this, _chunks)[i].shouldFlush = true;
+      }
+      __privateMethod(this, _flushChunks, flushChunks_fn).call(this);
+    }
+    if (toWrite.byteLength < data.byteLength) {
+      __privateMethod(this, _writeDataIntoChunks, writeDataIntoChunks_fn).call(this, data.subarray(toWrite.byteLength), position + toWrite.byteLength);
+    }
+  };
+  _insertSectionIntoChunk = new WeakSet();
+  insertSectionIntoChunk_fn = function(chunk, section) {
+    let low = 0;
+    let high = chunk.written.length - 1;
+    let index = -1;
+    while (low <= high) {
+      let mid = Math.floor(low + (high - low + 1) / 2);
+      if (chunk.written[mid].start <= section.start) {
+        low = mid + 1;
+        index = mid;
+      } else {
+        high = mid - 1;
+      }
+    }
+    chunk.written.splice(index + 1, 0, section);
+    if (index === -1 || chunk.written[index].end < section.start)
+      index++;
+    while (index < chunk.written.length - 1 && chunk.written[index].end >= chunk.written[index + 1].start) {
+      chunk.written[index].end = Math.max(chunk.written[index].end, chunk.written[index + 1].end);
+      chunk.written.splice(index + 1, 1);
+    }
+  };
+  _createChunk = new WeakSet();
+  createChunk_fn = function(includesPosition) {
+    let start = Math.floor(includesPosition / __privateGet(this, _chunkSize)) * __privateGet(this, _chunkSize);
+    let chunk = {
+      start,
+      data: new Uint8Array(__privateGet(this, _chunkSize)),
+      written: [],
+      shouldFlush: false
+    };
+    __privateGet(this, _chunks).push(chunk);
+    __privateGet(this, _chunks).sort((a, b) => a.start - b.start);
+    return __privateGet(this, _chunks).indexOf(chunk);
+  };
+  _flushChunks = new WeakSet();
+  flushChunks_fn = function(force = false) {
+    for (let i = 0; i < __privateGet(this, _chunks).length; i++) {
+      let chunk = __privateGet(this, _chunks)[i];
+      if (!chunk.shouldFlush && !force)
+        continue;
+      for (let section of chunk.written) {
+        __privateGet(this, _target2).options.onData?.(
+          chunk.data.subarray(section.start, section.end),
+          chunk.start + section.start
+        );
+      }
+      __privateGet(this, _chunks).splice(i--, 1);
+    }
+  };
+  var FileSystemWritableFileStreamTargetWriter = class extends StreamTargetWriter {
+    constructor(target) {
+      super(new StreamTarget({
+        onData: (data, position) => target.stream.write({
+          type: "write",
+          data,
+          position
+        }),
+        chunked: true,
+        chunkSize: target.options?.chunkSize
+      }));
+    }
+  };
+
+  // src/muxer.ts
+  var GLOBAL_TIMESCALE = 1e3;
+  var SUPPORTED_VIDEO_CODECS = ["avc", "hevc", "vp9", "av1"];
+  var SUPPORTED_AUDIO_CODECS = ["aac", "opus"];
+  var TIMESTAMP_OFFSET = 2082844800;
+  var FIRST_TIMESTAMP_BEHAVIORS = ["strict", "offset", "cross-track-offset"];
+  var _options, _writer, _ftypSize, _mdat, _videoTrack, _audioTrack, _creationTime, _finalizedChunks, _nextFragmentNumber, _videoSampleQueue, _audioSampleQueue, _finalized, _validateOptions, validateOptions_fn, _writeHeader, writeHeader_fn, _computeMoovSizeUpperBound, computeMoovSizeUpperBound_fn, _prepareTracks, prepareTracks_fn, _generateMpeg4AudioSpecificConfig, generateMpeg4AudioSpecificConfig_fn, _createSampleForTrack, createSampleForTrack_fn, _addSampleToTrack, addSampleToTrack_fn, _validateTimestamp, validateTimestamp_fn, _finalizeCurrentChunk, finalizeCurrentChunk_fn, _finalizeFragment, finalizeFragment_fn, _maybeFlushStreamingTargetWriter, maybeFlushStreamingTargetWriter_fn, _ensureNotFinalized, ensureNotFinalized_fn;
+  var Muxer = class {
+    constructor(options) {
+      __privateAdd(this, _validateOptions);
+      __privateAdd(this, _writeHeader);
+      __privateAdd(this, _computeMoovSizeUpperBound);
+      __privateAdd(this, _prepareTracks);
+      // https://wiki.multimedia.cx/index.php/MPEG-4_Audio
+      __privateAdd(this, _generateMpeg4AudioSpecificConfig);
+      __privateAdd(this, _createSampleForTrack);
+      __privateAdd(this, _addSampleToTrack);
+      __privateAdd(this, _validateTimestamp);
+      __privateAdd(this, _finalizeCurrentChunk);
+      __privateAdd(this, _finalizeFragment);
+      __privateAdd(this, _maybeFlushStreamingTargetWriter);
+      __privateAdd(this, _ensureNotFinalized);
+      __privateAdd(this, _options, void 0);
+      __privateAdd(this, _writer, void 0);
+      __privateAdd(this, _ftypSize, void 0);
+      __privateAdd(this, _mdat, void 0);
+      __privateAdd(this, _videoTrack, null);
+      __privateAdd(this, _audioTrack, null);
+      __privateAdd(this, _creationTime, Math.floor(Date.now() / 1e3) + TIMESTAMP_OFFSET);
+      __privateAdd(this, _finalizedChunks, []);
+      // Fields for fragmented MP4:
+      __privateAdd(this, _nextFragmentNumber, 1);
+      __privateAdd(this, _videoSampleQueue, []);
+      __privateAdd(this, _audioSampleQueue, []);
+      __privateAdd(this, _finalized, false);
+      __privateMethod(this, _validateOptions, validateOptions_fn).call(this, options);
+      options.video = deepClone(options.video);
+      options.audio = deepClone(options.audio);
+      options.fastStart = deepClone(options.fastStart);
+      this.target = options.target;
+      __privateSet(this, _options, {
+        firstTimestampBehavior: "strict",
+        ...options
+      });
+      if (options.target instanceof ArrayBufferTarget) {
+        __privateSet(this, _writer, new ArrayBufferTargetWriter(options.target));
+      } else if (options.target instanceof StreamTarget) {
+        __privateSet(this, _writer, new StreamTargetWriter(options.target));
+      } else if (options.target instanceof FileSystemWritableFileStreamTarget) {
+        __privateSet(this, _writer, new FileSystemWritableFileStreamTargetWriter(options.target));
+      } else {
+        throw new Error(`Invalid target: ${options.target}`);
+      }
+      __privateMethod(this, _prepareTracks, prepareTracks_fn).call(this);
+      __privateMethod(this, _writeHeader, writeHeader_fn).call(this);
+    }
+    addVideoChunk(sample, meta, timestamp, compositionTimeOffset) {
+      if (!(sample instanceof EncodedVideoChunk)) {
+        throw new TypeError("addVideoChunk's first argument (sample) must be of type EncodedVideoChunk.");
+      }
+      if (meta && typeof meta !== "object") {
+        throw new TypeError("addVideoChunk's second argument (meta), when provided, must be an object.");
+      }
+      if (timestamp !== void 0 && (!Number.isFinite(timestamp) || timestamp < 0)) {
+        throw new TypeError(
+          "addVideoChunk's third argument (timestamp), when provided, must be a non-negative real number."
+        );
+      }
+      if (compositionTimeOffset !== void 0 && !Number.isFinite(compositionTimeOffset)) {
+        throw new TypeError(
+          "addVideoChunk's fourth argument (compositionTimeOffset), when provided, must be a real number."
+        );
+      }
+      let data = new Uint8Array(sample.byteLength);
+      sample.copyTo(data);
+      this.addVideoChunkRaw(
+        data,
+        sample.type,
+        timestamp ?? sample.timestamp,
+        sample.duration,
+        meta,
+        compositionTimeOffset
+      );
+    }
+    addVideoChunkRaw(data, type, timestamp, duration, meta, compositionTimeOffset) {
+      if (!(data instanceof Uint8Array)) {
+        throw new TypeError("addVideoChunkRaw's first argument (data) must be an instance of Uint8Array.");
+      }
+      if (type !== "key" && type !== "delta") {
+        throw new TypeError("addVideoChunkRaw's second argument (type) must be either 'key' or 'delta'.");
+      }
+      if (!Number.isFinite(timestamp) || timestamp < 0) {
+        throw new TypeError("addVideoChunkRaw's third argument (timestamp) must be a non-negative real number.");
+      }
+      if (!Number.isFinite(duration) || duration < 0) {
+        throw new TypeError("addVideoChunkRaw's fourth argument (duration) must be a non-negative real number.");
+      }
+      if (meta && typeof meta !== "object") {
+        throw new TypeError("addVideoChunkRaw's fifth argument (meta), when provided, must be an object.");
+      }
+      if (compositionTimeOffset !== void 0 && !Number.isFinite(compositionTimeOffset)) {
+        throw new TypeError(
+          "addVideoChunkRaw's sixth argument (compositionTimeOffset), when provided, must be a real number."
+        );
+      }
+      __privateMethod(this, _ensureNotFinalized, ensureNotFinalized_fn).call(this);
+      if (!__privateGet(this, _options).video)
+        throw new Error("No video track declared.");
+      if (typeof __privateGet(this, _options).fastStart === "object" && __privateGet(this, _videoTrack).samples.length === __privateGet(this, _options).fastStart.expectedVideoChunks) {
+        throw new Error(`Cannot add more video chunks than specified in 'fastStart' (${__privateGet(this, _options).fastStart.expectedVideoChunks}).`);
+      }
+      let videoSample = __privateMethod(this, _createSampleForTrack, createSampleForTrack_fn).call(this, __privateGet(this, _videoTrack), data, type, timestamp, duration, meta, compositionTimeOffset);
+      if (__privateGet(this, _options).fastStart === "fragmented" && __privateGet(this, _audioTrack)) {
+        while (__privateGet(this, _audioSampleQueue).length > 0 && __privateGet(this, _audioSampleQueue)[0].decodeTimestamp <= videoSample.decodeTimestamp) {
+          let audioSample = __privateGet(this, _audioSampleQueue).shift();
+          __privateMethod(this, _addSampleToTrack, addSampleToTrack_fn).call(this, __privateGet(this, _audioTrack), audioSample);
+        }
+        if (videoSample.decodeTimestamp <= __privateGet(this, _audioTrack).lastDecodeTimestamp) {
+          __privateMethod(this, _addSampleToTrack, addSampleToTrack_fn).call(this, __privateGet(this, _videoTrack), videoSample);
+        } else {
+          __privateGet(this, _videoSampleQueue).push(videoSample);
+        }
+      } else {
+        __privateMethod(this, _addSampleToTrack, addSampleToTrack_fn).call(this, __privateGet(this, _videoTrack), videoSample);
+      }
+    }
+    addAudioChunk(sample, meta, timestamp) {
+      if (!(sample instanceof EncodedAudioChunk)) {
+        throw new TypeError("addAudioChunk's first argument (sample) must be of type EncodedAudioChunk.");
+      }
+      if (meta && typeof meta !== "object") {
+        throw new TypeError("addAudioChunk's second argument (meta), when provided, must be an object.");
+      }
+      if (timestamp !== void 0 && (!Number.isFinite(timestamp) || timestamp < 0)) {
+        throw new TypeError(
+          "addAudioChunk's third argument (timestamp), when provided, must be a non-negative real number."
+        );
+      }
+      let data = new Uint8Array(sample.byteLength);
+      sample.copyTo(data);
+      this.addAudioChunkRaw(data, sample.type, timestamp ?? sample.timestamp, sample.duration, meta);
+    }
+    addAudioChunkRaw(data, type, timestamp, duration, meta) {
+      if (!(data instanceof Uint8Array)) {
+        throw new TypeError("addAudioChunkRaw's first argument (data) must be an instance of Uint8Array.");
+      }
+      if (type !== "key" && type !== "delta") {
+        throw new TypeError("addAudioChunkRaw's second argument (type) must be either 'key' or 'delta'.");
+      }
+      if (!Number.isFinite(timestamp) || timestamp < 0) {
+        throw new TypeError("addAudioChunkRaw's third argument (timestamp) must be a non-negative real number.");
+      }
+      if (!Number.isFinite(duration) || duration < 0) {
+        throw new TypeError("addAudioChunkRaw's fourth argument (duration) must be a non-negative real number.");
+      }
+      if (meta && typeof meta !== "object") {
+        throw new TypeError("addAudioChunkRaw's fifth argument (meta), when provided, must be an object.");
+      }
+      __privateMethod(this, _ensureNotFinalized, ensureNotFinalized_fn).call(this);
+      if (!__privateGet(this, _options).audio)
+        throw new Error("No audio track declared.");
+      if (typeof __privateGet(this, _options).fastStart === "object" && __privateGet(this, _audioTrack).samples.length === __privateGet(this, _options).fastStart.expectedAudioChunks) {
+        throw new Error(`Cannot add more audio chunks than specified in 'fastStart' (${__privateGet(this, _options).fastStart.expectedAudioChunks}).`);
+      }
+      let audioSample = __privateMethod(this, _createSampleForTrack, createSampleForTrack_fn).call(this, __privateGet(this, _audioTrack), data, type, timestamp, duration, meta);
+      if (__privateGet(this, _options).fastStart === "fragmented" && __privateGet(this, _videoTrack)) {
+        while (__privateGet(this, _videoSampleQueue).length > 0 && __privateGet(this, _videoSampleQueue)[0].decodeTimestamp <= audioSample.decodeTimestamp) {
+          let videoSample = __privateGet(this, _videoSampleQueue).shift();
+          __privateMethod(this, _addSampleToTrack, addSampleToTrack_fn).call(this, __privateGet(this, _videoTrack), videoSample);
+        }
+        if (audioSample.decodeTimestamp <= __privateGet(this, _videoTrack).lastDecodeTimestamp) {
+          __privateMethod(this, _addSampleToTrack, addSampleToTrack_fn).call(this, __privateGet(this, _audioTrack), audioSample);
+        } else {
+          __privateGet(this, _audioSampleQueue).push(audioSample);
+        }
+      } else {
+        __privateMethod(this, _addSampleToTrack, addSampleToTrack_fn).call(this, __privateGet(this, _audioTrack), audioSample);
+      }
+    }
+    /** Finalizes the file, making it ready for use. Must be called after all video and audio chunks have been added. */
+    finalize() {
+      if (__privateGet(this, _finalized)) {
+        throw new Error("Cannot finalize a muxer more than once.");
+      }
+      if (__privateGet(this, _options).fastStart === "fragmented") {
+        for (let videoSample of __privateGet(this, _videoSampleQueue))
+          __privateMethod(this, _addSampleToTrack, addSampleToTrack_fn).call(this, __privateGet(this, _videoTrack), videoSample);
+        for (let audioSample of __privateGet(this, _audioSampleQueue))
+          __privateMethod(this, _addSampleToTrack, addSampleToTrack_fn).call(this, __privateGet(this, _audioTrack), audioSample);
+        __privateMethod(this, _finalizeFragment, finalizeFragment_fn).call(this, false);
+      } else {
+        if (__privateGet(this, _videoTrack))
+          __privateMethod(this, _finalizeCurrentChunk, finalizeCurrentChunk_fn).call(this, __privateGet(this, _videoTrack));
+        if (__privateGet(this, _audioTrack))
+          __privateMethod(this, _finalizeCurrentChunk, finalizeCurrentChunk_fn).call(this, __privateGet(this, _audioTrack));
+      }
+      let tracks = [__privateGet(this, _videoTrack), __privateGet(this, _audioTrack)].filter(Boolean);
+      if (__privateGet(this, _options).fastStart === "in-memory") {
+        let mdatSize;
+        for (let i = 0; i < 2; i++) {
+          let movieBox2 = moov(tracks, __privateGet(this, _creationTime));
+          let movieBoxSize = __privateGet(this, _writer).measureBox(movieBox2);
+          mdatSize = __privateGet(this, _writer).measureBox(__privateGet(this, _mdat));
+          let currentChunkPos = __privateGet(this, _writer).pos + movieBoxSize + mdatSize;
+          for (let chunk of __privateGet(this, _finalizedChunks)) {
+            chunk.offset = currentChunkPos;
+            for (let { data } of chunk.samples) {
+              currentChunkPos += data.byteLength;
+              mdatSize += data.byteLength;
+            }
+          }
+          if (currentChunkPos < 2 ** 32)
+            break;
+          if (mdatSize >= 2 ** 32)
+            __privateGet(this, _mdat).largeSize = true;
+        }
+        let movieBox = moov(tracks, __privateGet(this, _creationTime));
+        __privateGet(this, _writer).writeBox(movieBox);
+        __privateGet(this, _mdat).size = mdatSize;
+        __privateGet(this, _writer).writeBox(__privateGet(this, _mdat));
+        for (let chunk of __privateGet(this, _finalizedChunks)) {
+          for (let sample of chunk.samples) {
+            __privateGet(this, _writer).write(sample.data);
+            sample.data = null;
+          }
+        }
+      } else if (__privateGet(this, _options).fastStart === "fragmented") {
+        let startPos = __privateGet(this, _writer).pos;
+        let mfraBox = mfra(tracks);
+        __privateGet(this, _writer).writeBox(mfraBox);
+        let mfraBoxSize = __privateGet(this, _writer).pos - startPos;
+        __privateGet(this, _writer).seek(__privateGet(this, _writer).pos - 4);
+        __privateGet(this, _writer).writeU32(mfraBoxSize);
+      } else {
+        let mdatPos = __privateGet(this, _writer).offsets.get(__privateGet(this, _mdat));
+        let mdatSize = __privateGet(this, _writer).pos - mdatPos;
+        __privateGet(this, _mdat).size = mdatSize;
+        __privateGet(this, _mdat).largeSize = mdatSize >= 2 ** 32;
+        __privateGet(this, _writer).patchBox(__privateGet(this, _mdat));
+        let movieBox = moov(tracks, __privateGet(this, _creationTime));
+        if (typeof __privateGet(this, _options).fastStart === "object") {
+          __privateGet(this, _writer).seek(__privateGet(this, _ftypSize));
+          __privateGet(this, _writer).writeBox(movieBox);
+          let remainingBytes = mdatPos - __privateGet(this, _writer).pos;
+          __privateGet(this, _writer).writeBox(free(remainingBytes));
+        } else {
+          __privateGet(this, _writer).writeBox(movieBox);
+        }
+      }
+      __privateMethod(this, _maybeFlushStreamingTargetWriter, maybeFlushStreamingTargetWriter_fn).call(this);
+      __privateGet(this, _writer).finalize();
+      __privateSet(this, _finalized, true);
+    }
+  };
+  _options = new WeakMap();
+  _writer = new WeakMap();
+  _ftypSize = new WeakMap();
+  _mdat = new WeakMap();
+  _videoTrack = new WeakMap();
+  _audioTrack = new WeakMap();
+  _creationTime = new WeakMap();
+  _finalizedChunks = new WeakMap();
+  _nextFragmentNumber = new WeakMap();
+  _videoSampleQueue = new WeakMap();
+  _audioSampleQueue = new WeakMap();
+  _finalized = new WeakMap();
+  _validateOptions = new WeakSet();
+  validateOptions_fn = function(options) {
+    if (typeof options !== "object") {
+      throw new TypeError("The muxer requires an options object to be passed to its constructor.");
+    }
+    if (!(options.target instanceof Target)) {
+      throw new TypeError("The target must be provided and an instance of Target.");
+    }
+    if (options.video) {
+      if (!SUPPORTED_VIDEO_CODECS.includes(options.video.codec)) {
+        throw new TypeError(`Unsupported video codec: ${options.video.codec}`);
+      }
+      if (!Number.isInteger(options.video.width) || options.video.width <= 0) {
+        throw new TypeError(`Invalid video width: ${options.video.width}. Must be a positive integer.`);
+      }
+      if (!Number.isInteger(options.video.height) || options.video.height <= 0) {
+        throw new TypeError(`Invalid video height: ${options.video.height}. Must be a positive integer.`);
+      }
+      const videoRotation = options.video.rotation;
+      if (typeof videoRotation === "number" && ![0, 90, 180, 270].includes(videoRotation)) {
+        throw new TypeError(`Invalid video rotation: ${videoRotation}. Has to be 0, 90, 180 or 270.`);
+      } else if (Array.isArray(videoRotation) && (videoRotation.length !== 9 || videoRotation.some((value) => typeof value !== "number"))) {
+        throw new TypeError(`Invalid video transformation matrix: ${videoRotation.join()}`);
+      }
+      if (options.video.frameRate !== void 0 && (!Number.isInteger(options.video.frameRate) || options.video.frameRate <= 0)) {
+        throw new TypeError(
+          `Invalid video frame rate: ${options.video.frameRate}. Must be a positive integer.`
+        );
+      }
+    }
+    if (options.audio) {
+      if (!SUPPORTED_AUDIO_CODECS.includes(options.audio.codec)) {
+        throw new TypeError(`Unsupported audio codec: ${options.audio.codec}`);
+      }
+      if (!Number.isInteger(options.audio.numberOfChannels) || options.audio.numberOfChannels <= 0) {
+        throw new TypeError(
+          `Invalid number of audio channels: ${options.audio.numberOfChannels}. Must be a positive integer.`
+        );
+      }
+      if (!Number.isInteger(options.audio.sampleRate) || options.audio.sampleRate <= 0) {
+        throw new TypeError(
+          `Invalid audio sample rate: ${options.audio.sampleRate}. Must be a positive integer.`
+        );
+      }
+    }
+    if (options.firstTimestampBehavior && !FIRST_TIMESTAMP_BEHAVIORS.includes(options.firstTimestampBehavior)) {
+      throw new TypeError(`Invalid first timestamp behavior: ${options.firstTimestampBehavior}`);
+    }
+    if (typeof options.fastStart === "object") {
+      if (options.video) {
+        if (options.fastStart.expectedVideoChunks === void 0) {
+          throw new TypeError(`'fastStart' is an object but is missing property 'expectedVideoChunks'.`);
+        } else if (!Number.isInteger(options.fastStart.expectedVideoChunks) || options.fastStart.expectedVideoChunks < 0) {
+          throw new TypeError(`'expectedVideoChunks' must be a non-negative integer.`);
+        }
+      }
+      if (options.audio) {
+        if (options.fastStart.expectedAudioChunks === void 0) {
+          throw new TypeError(`'fastStart' is an object but is missing property 'expectedAudioChunks'.`);
+        } else if (!Number.isInteger(options.fastStart.expectedAudioChunks) || options.fastStart.expectedAudioChunks < 0) {
+          throw new TypeError(`'expectedAudioChunks' must be a non-negative integer.`);
+        }
+      }
+    } else if (![false, "in-memory", "fragmented"].includes(options.fastStart)) {
+      throw new TypeError(`'fastStart' option must be false, 'in-memory', 'fragmented' or an object.`);
+    }
+    if (options.minFragmentDuration !== void 0 && (!Number.isFinite(options.minFragmentDuration) || options.minFragmentDuration < 0)) {
+      throw new TypeError(`'minFragmentDuration' must be a non-negative number.`);
+    }
+  };
+  _writeHeader = new WeakSet();
+  writeHeader_fn = function() {
+    __privateGet(this, _writer).writeBox(ftyp({
+      holdsAvc: __privateGet(this, _options).video?.codec === "avc",
+      fragmented: __privateGet(this, _options).fastStart === "fragmented"
+    }));
+    __privateSet(this, _ftypSize, __privateGet(this, _writer).pos);
+    if (__privateGet(this, _options).fastStart === "in-memory") {
+      __privateSet(this, _mdat, mdat(false));
+    } else if (__privateGet(this, _options).fastStart === "fragmented") {
+    } else {
+      if (typeof __privateGet(this, _options).fastStart === "object") {
+        let moovSizeUpperBound = __privateMethod(this, _computeMoovSizeUpperBound, computeMoovSizeUpperBound_fn).call(this);
+        __privateGet(this, _writer).seek(__privateGet(this, _writer).pos + moovSizeUpperBound);
+      }
+      __privateSet(this, _mdat, mdat(true));
+      __privateGet(this, _writer).writeBox(__privateGet(this, _mdat));
+    }
+    __privateMethod(this, _maybeFlushStreamingTargetWriter, maybeFlushStreamingTargetWriter_fn).call(this);
+  };
+  _computeMoovSizeUpperBound = new WeakSet();
+  computeMoovSizeUpperBound_fn = function() {
+    if (typeof __privateGet(this, _options).fastStart !== "object")
+      return;
+    let upperBound = 0;
+    let sampleCounts = [
+      __privateGet(this, _options).fastStart.expectedVideoChunks,
+      __privateGet(this, _options).fastStart.expectedAudioChunks
+    ];
+    for (let n of sampleCounts) {
+      if (!n)
+        continue;
+      upperBound += (4 + 4) * Math.ceil(2 / 3 * n);
+      upperBound += 4 * n;
+      upperBound += (4 + 4 + 4) * Math.ceil(2 / 3 * n);
+      upperBound += 4 * n;
+      upperBound += 8 * n;
+    }
+    upperBound += 4096;
+    return upperBound;
+  };
+  _prepareTracks = new WeakSet();
+  prepareTracks_fn = function() {
+    if (__privateGet(this, _options).video) {
+      __privateSet(this, _videoTrack, {
+        id: 1,
+        info: {
+          type: "video",
+          codec: __privateGet(this, _options).video.codec,
+          width: __privateGet(this, _options).video.width,
+          height: __privateGet(this, _options).video.height,
+          rotation: __privateGet(this, _options).video.rotation ?? 0,
+          decoderConfig: null
+        },
+        // The fallback contains many common frame rates as factors
+        timescale: __privateGet(this, _options).video.frameRate ?? 57600,
+        samples: [],
+        finalizedChunks: [],
+        currentChunk: null,
+        firstDecodeTimestamp: void 0,
+        lastDecodeTimestamp: -1,
+        timeToSampleTable: [],
+        compositionTimeOffsetTable: [],
+        lastTimescaleUnits: null,
+        lastSample: null,
+        compactlyCodedChunkTable: []
+      });
+    }
+    if (__privateGet(this, _options).audio) {
+      __privateSet(this, _audioTrack, {
+        id: __privateGet(this, _options).video ? 2 : 1,
+        info: {
+          type: "audio",
+          codec: __privateGet(this, _options).audio.codec,
+          numberOfChannels: __privateGet(this, _options).audio.numberOfChannels,
+          sampleRate: __privateGet(this, _options).audio.sampleRate,
+          decoderConfig: null
+        },
+        timescale: __privateGet(this, _options).audio.sampleRate,
+        samples: [],
+        finalizedChunks: [],
+        currentChunk: null,
+        firstDecodeTimestamp: void 0,
+        lastDecodeTimestamp: -1,
+        timeToSampleTable: [],
+        compositionTimeOffsetTable: [],
+        lastTimescaleUnits: null,
+        lastSample: null,
+        compactlyCodedChunkTable: []
+      });
+      if (__privateGet(this, _options).audio.codec === "aac") {
+        let guessedCodecPrivate = __privateMethod(this, _generateMpeg4AudioSpecificConfig, generateMpeg4AudioSpecificConfig_fn).call(
+          this,
+          2,
+          // Object type for AAC-LC, since it's the most common
+          __privateGet(this, _options).audio.sampleRate,
+          __privateGet(this, _options).audio.numberOfChannels
+        );
+        __privateGet(this, _audioTrack).info.decoderConfig = {
+          codec: __privateGet(this, _options).audio.codec,
+          description: guessedCodecPrivate,
+          numberOfChannels: __privateGet(this, _options).audio.numberOfChannels,
+          sampleRate: __privateGet(this, _options).audio.sampleRate
+        };
+      }
+    }
+  };
+  _generateMpeg4AudioSpecificConfig = new WeakSet();
+  generateMpeg4AudioSpecificConfig_fn = function(objectType, sampleRate, numberOfChannels) {
+    let frequencyIndices = [96e3, 88200, 64e3, 48e3, 44100, 32e3, 24e3, 22050, 16e3, 12e3, 11025, 8e3, 7350];
+    let frequencyIndex = frequencyIndices.indexOf(sampleRate);
+    let channelConfig = numberOfChannels;
+    let configBits = "";
+    configBits += objectType.toString(2).padStart(5, "0");
+    configBits += frequencyIndex.toString(2).padStart(4, "0");
+    if (frequencyIndex === 15)
+      configBits += sampleRate.toString(2).padStart(24, "0");
+    configBits += channelConfig.toString(2).padStart(4, "0");
+    let paddingLength = Math.ceil(configBits.length / 8) * 8;
+    configBits = configBits.padEnd(paddingLength, "0");
+    let configBytes = new Uint8Array(configBits.length / 8);
+    for (let i = 0; i < configBits.length; i += 8) {
+      configBytes[i / 8] = parseInt(configBits.slice(i, i + 8), 2);
+    }
+    return configBytes;
+  };
+  _createSampleForTrack = new WeakSet();
+  createSampleForTrack_fn = function(track, data, type, timestamp, duration, meta, compositionTimeOffset) {
+    let presentationTimestampInSeconds = timestamp / 1e6;
+    let decodeTimestampInSeconds = (timestamp - (compositionTimeOffset ?? 0)) / 1e6;
+    let durationInSeconds = duration / 1e6;
+    let adjusted = __privateMethod(this, _validateTimestamp, validateTimestamp_fn).call(this, presentationTimestampInSeconds, decodeTimestampInSeconds, track);
+    presentationTimestampInSeconds = adjusted.presentationTimestamp;
+    decodeTimestampInSeconds = adjusted.decodeTimestamp;
+    if (meta?.decoderConfig) {
+      if (track.info.decoderConfig === null) {
+        track.info.decoderConfig = meta.decoderConfig;
+      } else {
+        Object.assign(track.info.decoderConfig, meta.decoderConfig);
+      }
+    }
+    let sample = {
+      presentationTimestamp: presentationTimestampInSeconds,
+      decodeTimestamp: decodeTimestampInSeconds,
+      duration: durationInSeconds,
+      data,
+      size: data.byteLength,
+      type,
+      // Will be refined once the next sample comes in
+      timescaleUnitsToNextSample: intoTimescale(durationInSeconds, track.timescale)
+    };
+    return sample;
+  };
+  _addSampleToTrack = new WeakSet();
+  addSampleToTrack_fn = function(track, sample) {
+    if (__privateGet(this, _options).fastStart !== "fragmented") {
+      track.samples.push(sample);
+    }
+    const sampleCompositionTimeOffset = intoTimescale(sample.presentationTimestamp - sample.decodeTimestamp, track.timescale);
+    if (track.lastTimescaleUnits !== null) {
+      let timescaleUnits = intoTimescale(sample.decodeTimestamp, track.timescale, false);
+      let delta = Math.round(timescaleUnits - track.lastTimescaleUnits);
+      track.lastTimescaleUnits += delta;
+      track.lastSample.timescaleUnitsToNextSample = delta;
+      if (__privateGet(this, _options).fastStart !== "fragmented") {
+        let lastTableEntry = last(track.timeToSampleTable);
+        if (lastTableEntry.sampleCount === 1) {
+          lastTableEntry.sampleDelta = delta;
+          lastTableEntry.sampleCount++;
+        } else if (lastTableEntry.sampleDelta === delta) {
+          lastTableEntry.sampleCount++;
+        } else {
+          lastTableEntry.sampleCount--;
+          track.timeToSampleTable.push({
+            sampleCount: 2,
+            sampleDelta: delta
+          });
+        }
+        const lastCompositionTimeOffsetTableEntry = last(track.compositionTimeOffsetTable);
+        if (lastCompositionTimeOffsetTableEntry.sampleCompositionTimeOffset === sampleCompositionTimeOffset) {
+          lastCompositionTimeOffsetTableEntry.sampleCount++;
+        } else {
+          track.compositionTimeOffsetTable.push({
+            sampleCount: 1,
+            sampleCompositionTimeOffset
+          });
+        }
+      }
+    } else {
+      track.lastTimescaleUnits = 0;
+      if (__privateGet(this, _options).fastStart !== "fragmented") {
+        track.timeToSampleTable.push({
+          sampleCount: 1,
+          sampleDelta: intoTimescale(sample.duration, track.timescale)
+        });
+        track.compositionTimeOffsetTable.push({
+          sampleCount: 1,
+          sampleCompositionTimeOffset
+        });
+      }
+    }
+    track.lastSample = sample;
+    let beginNewChunk = false;
+    if (!track.currentChunk) {
+      beginNewChunk = true;
+    } else {
+      let currentChunkDuration = sample.presentationTimestamp - track.currentChunk.startTimestamp;
+      if (__privateGet(this, _options).fastStart === "fragmented") {
+        let mostImportantTrack = __privateGet(this, _videoTrack) ?? __privateGet(this, _audioTrack);
+        const chunkDuration = __privateGet(this, _options).minFragmentDuration ?? 1;
+        if (track === mostImportantTrack && sample.type === "key" && currentChunkDuration >= chunkDuration) {
+          beginNewChunk = true;
+          __privateMethod(this, _finalizeFragment, finalizeFragment_fn).call(this);
+        }
+      } else {
+        beginNewChunk = currentChunkDuration >= 0.5;
+      }
+    }
+    if (beginNewChunk) {
+      if (track.currentChunk) {
+        __privateMethod(this, _finalizeCurrentChunk, finalizeCurrentChunk_fn).call(this, track);
+      }
+      track.currentChunk = {
+        startTimestamp: sample.presentationTimestamp,
+        samples: []
+      };
+    }
+    track.currentChunk.samples.push(sample);
+  };
+  _validateTimestamp = new WeakSet();
+  validateTimestamp_fn = function(presentationTimestamp, decodeTimestamp, track) {
+    const strictTimestampBehavior = __privateGet(this, _options).firstTimestampBehavior === "strict";
+    const noLastDecodeTimestamp = track.lastDecodeTimestamp === -1;
+    const timestampNonZero = decodeTimestamp !== 0;
+    if (strictTimestampBehavior && noLastDecodeTimestamp && timestampNonZero) {
+      throw new Error(
+        `The first chunk for your media track must have a timestamp of 0 (received DTS=${decodeTimestamp}).Non-zero first timestamps are often caused by directly piping frames or audio data from a MediaStreamTrack into the encoder. Their timestamps are typically relative to the age of thedocument, which is probably what you want.
+
+If you want to offset all timestamps of a track such that the first one is zero, set firstTimestampBehavior: 'offset' in the options.
+`
+      );
+    } else if (__privateGet(this, _options).firstTimestampBehavior === "offset" || __privateGet(this, _options).firstTimestampBehavior === "cross-track-offset") {
+      if (track.firstDecodeTimestamp === void 0) {
+        track.firstDecodeTimestamp = decodeTimestamp;
+      }
+      let baseDecodeTimestamp;
+      if (__privateGet(this, _options).firstTimestampBehavior === "offset") {
+        baseDecodeTimestamp = track.firstDecodeTimestamp;
+      } else {
+        baseDecodeTimestamp = Math.min(
+          __privateGet(this, _videoTrack)?.firstDecodeTimestamp ?? Infinity,
+          __privateGet(this, _audioTrack)?.firstDecodeTimestamp ?? Infinity
+        );
+      }
+      decodeTimestamp -= baseDecodeTimestamp;
+      presentationTimestamp -= baseDecodeTimestamp;
+    }
+    if (decodeTimestamp < track.lastDecodeTimestamp) {
+      throw new Error(
+        `Timestamps must be monotonically increasing (DTS went from ${track.lastDecodeTimestamp * 1e6} to ${decodeTimestamp * 1e6}).`
+      );
+    }
+    track.lastDecodeTimestamp = decodeTimestamp;
+    return { presentationTimestamp, decodeTimestamp };
+  };
+  _finalizeCurrentChunk = new WeakSet();
+  finalizeCurrentChunk_fn = function(track) {
+    if (__privateGet(this, _options).fastStart === "fragmented") {
+      throw new Error("Can't finalize individual chunks if 'fastStart' is set to 'fragmented'.");
+    }
+    if (!track.currentChunk)
+      return;
+    track.finalizedChunks.push(track.currentChunk);
+    __privateGet(this, _finalizedChunks).push(track.currentChunk);
+    if (track.compactlyCodedChunkTable.length === 0 || last(track.compactlyCodedChunkTable).samplesPerChunk !== track.currentChunk.samples.length) {
+      track.compactlyCodedChunkTable.push({
+        firstChunk: track.finalizedChunks.length,
+        // 1-indexed
+        samplesPerChunk: track.currentChunk.samples.length
+      });
+    }
+    if (__privateGet(this, _options).fastStart === "in-memory") {
+      track.currentChunk.offset = 0;
+      return;
+    }
+    track.currentChunk.offset = __privateGet(this, _writer).pos;
+    for (let sample of track.currentChunk.samples) {
+      __privateGet(this, _writer).write(sample.data);
+      sample.data = null;
+    }
+    __privateMethod(this, _maybeFlushStreamingTargetWriter, maybeFlushStreamingTargetWriter_fn).call(this);
+  };
+  _finalizeFragment = new WeakSet();
+  finalizeFragment_fn = function(flushStreamingWriter = true) {
+    if (__privateGet(this, _options).fastStart !== "fragmented") {
+      throw new Error("Can't finalize a fragment unless 'fastStart' is set to 'fragmented'.");
+    }
+    let tracks = [__privateGet(this, _videoTrack), __privateGet(this, _audioTrack)].filter((track) => track && track.currentChunk);
+    if (tracks.length === 0)
+      return;
+    let fragmentNumber = __privateWrapper(this, _nextFragmentNumber)._++;
+    if (fragmentNumber === 1) {
+      let movieBox = moov(tracks, __privateGet(this, _creationTime), true);
+      __privateGet(this, _writer).writeBox(movieBox);
+    }
+    let moofOffset = __privateGet(this, _writer).pos;
+    let moofBox = moof(fragmentNumber, tracks);
+    __privateGet(this, _writer).writeBox(moofBox);
+    {
+      let mdatBox = mdat(false);
+      let totalTrackSampleSize = 0;
+      for (let track of tracks) {
+        for (let sample of track.currentChunk.samples) {
+          totalTrackSampleSize += sample.size;
+        }
+      }
+      let mdatSize = __privateGet(this, _writer).measureBox(mdatBox) + totalTrackSampleSize;
+      if (mdatSize >= 2 ** 32) {
+        mdatBox.largeSize = true;
+        mdatSize = __privateGet(this, _writer).measureBox(mdatBox) + totalTrackSampleSize;
+      }
+      mdatBox.size = mdatSize;
+      __privateGet(this, _writer).writeBox(mdatBox);
+    }
+    for (let track of tracks) {
+      track.currentChunk.offset = __privateGet(this, _writer).pos;
+      track.currentChunk.moofOffset = moofOffset;
+      for (let sample of track.currentChunk.samples) {
+        __privateGet(this, _writer).write(sample.data);
+        sample.data = null;
+      }
+    }
+    let endPos = __privateGet(this, _writer).pos;
+    __privateGet(this, _writer).seek(__privateGet(this, _writer).offsets.get(moofBox));
+    let newMoofBox = moof(fragmentNumber, tracks);
+    __privateGet(this, _writer).writeBox(newMoofBox);
+    __privateGet(this, _writer).seek(endPos);
+    for (let track of tracks) {
+      track.finalizedChunks.push(track.currentChunk);
+      __privateGet(this, _finalizedChunks).push(track.currentChunk);
+      track.currentChunk = null;
+    }
+    if (flushStreamingWriter) {
+      __privateMethod(this, _maybeFlushStreamingTargetWriter, maybeFlushStreamingTargetWriter_fn).call(this);
+    }
+  };
+  _maybeFlushStreamingTargetWriter = new WeakSet();
+  maybeFlushStreamingTargetWriter_fn = function() {
+    if (__privateGet(this, _writer) instanceof StreamTargetWriter) {
+      __privateGet(this, _writer).flush();
+    }
+  };
+  _ensureNotFinalized = new WeakSet();
+  ensureNotFinalized_fn = function() {
+    if (__privateGet(this, _finalized)) {
+      throw new Error("Cannot add new video or audio chunks after the file has been finalized.");
+    }
+  };
+  return __toCommonJS(src_exports);
+})();
+if (typeof module === "object" && typeof module.exports === "object") Object.assign(module.exports, Mp4Muxer)
+
+</script>
+<script>
+/* BarPath core — вычисления без DOM: поиск/трекинг блина, ведение точек (Лукас–Канаде),
+   поправка на положение камеры, скорость, повторы, углы. */
+(function (G) {
+"use strict";
+const BP = {};
+
+// ---------------------------------------------------------------- изображения
+function blur5(src, w, h) {               // гаусс 1-4-6-4-1, раздельно
+  const tmp = new Float32Array(w * h), out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const o = y * w;
+    for (let x = 0; x < w; x++) {
+      const x0 = x > 1 ? x - 2 : 0, x1 = x > 0 ? x - 1 : 0, x3 = x < w - 1 ? x + 1 : w - 1, x4 = x < w - 2 ? x + 2 : w - 1;
+      tmp[o + x] = (src[o + x0] + 4 * src[o + x1] + 6 * src[o + x] + 4 * src[o + x3] + src[o + x4]) * 0.0625;
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    const y0 = (y > 1 ? y - 2 : 0) * w, y1 = (y > 0 ? y - 1 : 0) * w, y2 = y * w,
+      y3 = (y < h - 1 ? y + 1 : h - 1) * w, y4 = (y < h - 2 ? y + 2 : h - 1) * w;
+    for (let x = 0; x < w; x++)
+      out[y2 + x] = (tmp[y0 + x] + 4 * tmp[y1 + x] + 6 * tmp[y2 + x] + 4 * tmp[y3 + x] + tmp[y4 + x]) * 0.0625;
+  }
+  return out;
+}
+BP.blur5 = blur5;
+
+function sobel(g, w, h) {
+  const gx = new Float32Array(w * h), gy = new Float32Array(w * h);
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      const a = g[i - w - 1], b = g[i - w], c = g[i - w + 1], d = g[i - 1], f = g[i + 1], p = g[i + w - 1], q = g[i + w], r = g[i + w + 1];
+      gx[i] = (c + 2 * f + r - a - 2 * d - p) * 0.125;
+      gy[i] = (p + 2 * q + r - a - 2 * b - c) * 0.125;
+    }
+  }
+  return { gx, gy };
+}
+
+function bil(img, w, h, x, y) {
+  if (x < 0) x = 0; else if (x > w - 1.001) x = w - 1.001;
+  if (y < 0) y = 0; else if (y > h - 1.001) y = h - 1.001;
+  const x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0, i = y0 * w + x0;
+  const a = img[i], b = img[i + 1], c = img[i + w], d = img[i + w + 1];
+  return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+}
+BP.bil = bil;
+
+// ---------------------------------------------------------------- геометрия
+function fitCircle(px, py, wts) {          // Kåsa
+  const n = px.length;
+  let mx = 0, my = 0;
+  for (let i = 0; i < n; i++) { mx += px[i]; my += py[i]; }
+  mx /= n; my /= n;
+  let suu = 0, svv = 0, suv = 0, suuu = 0, svvv = 0, suvv = 0, svuu = 0;
+  for (let i = 0; i < n; i++) {
+    const u = px[i] - mx, v = py[i] - my, ww = wts ? wts[i] : 1;
+    suu += ww * u * u; svv += ww * v * v; suv += ww * u * v;
+    suuu += ww * u * u * u; svvv += ww * v * v * v; suvv += ww * u * v * v; svuu += ww * v * u * u;
+  }
+  const det = suu * svv - suv * suv;
+  if (Math.abs(det) < 1e-9) return null;
+  const r1 = 0.5 * (suuu + suvv), r2 = 0.5 * (svvv + svuu);
+  const uc = (r1 * svv - r2 * suv) / det, vc = (r2 * suu - r1 * suv) / det;
+  let sw = 0;
+  for (let i = 0; i < n; i++) sw += wts ? wts[i] : 1;
+  const r = Math.sqrt(uc * uc + vc * vc + (suu + svv) / sw);
+  return { cx: uc + mx, cy: vc + my, r };
+}
+
+function median(arr) {
+  const a = Array.from(arr).filter(Number.isFinite).sort((p, q) => p - q);
+  if (!a.length) return NaN;
+  const m = a.length >> 1;
+  return a.length % 2 ? a[m] : 0.5 * (a[m - 1] + a[m]);
+}
+BP.median = median;
+
+function robustCircle(px, py) {
+  let idx = px.map((_, i) => i);
+  let c = null;
+  for (let it = 0; it < 4; it++) {
+    if (idx.length < 6) return null;
+    c = fitCircle(idx.map(i => px[i]), idx.map(i => py[i]));
+    if (!c) return null;
+    const res = idx.map(i => Math.abs(Math.hypot(px[i] - c.cx, py[i] - c.cy) - c.r));
+    const mad = median(res) * 1.4826;
+    const thr = Math.max(0.8, 2.5 * mad);
+    const keep = idx.filter((_, k) => res[k] <= thr);
+    if (keep.length === idx.length) break;
+    idx = keep;
+  }
+  c.inliers = idx;
+  return c;
+}
+
+/** Центр круга известного радиуса по точкам края (с отбросом выбросов). */
+function fixedRadiusCircle(px, py, r, cx, cy) {
+  let idx = px.map((_, i) => i);
+  for (let round = 0; round < 3; round++) {
+    for (let it = 0; it < 10; it++) {
+      let gx = 0, gy = 0, cnt = 0;
+      for (const i of idx) {
+        const dx = px[i] - cx, dy = py[i] - cy, d = Math.hypot(dx, dy) || 1e-6, e = d - r;
+        gx += e * dx / d; gy += e * dy / d; cnt++;
+      }
+      if (!cnt) return null;
+      cx += gx / cnt * 2; cy += gy / cnt * 2;
+      if (Math.hypot(gx, gy) / cnt < 1e-3) break;
+    }
+    const res = idx.map(i => Math.abs(Math.hypot(px[i] - cx, py[i] - cy) - r));
+    const thr = Math.max(0.8, 2.5 * 1.4826 * median(res));
+    const keep = idx.filter((_, k) => res[k] <= thr);
+    if (keep.length < 8) return null;
+    if (keep.length === idx.length) break;
+    idx = keep;
+  }
+  return { cx, cy, r, inliers: idx };
+}
+
+/** Знак края по окружности: +1 — снаружи светлее (тёмный блин), −1 — наоборот. */
+function polarity(g, w, h, cx, cy, r) {
+  let s = 0;
+  for (let k = 0; k < 72; k++) {
+    const c = Math.cos(2 * Math.PI * k / 72), sn = Math.sin(2 * Math.PI * k / 72);
+    let best = 0;
+    for (let dr = -1.5; dr <= 1.5; dr += 0.75) {
+      const d = bil(g, w, h, cx + c * (r + dr + 1), cy + sn * (r + dr + 1)) - bil(g, w, h, cx + c * (r + dr - 1), cy + sn * (r + dr - 1));
+      if (Math.abs(d) > Math.abs(best)) best = d;
+    }
+    s += Math.sign(best);
+  }
+  return s >= 0 ? 1 : -1;
+}
+BP.polarity = polarity;
+
+/** Эллипс по точкам: Ax²+Bxy+Cy²+Dx+Ey=1 (после центрирования). */
+function fitEllipse(px, py) {
+  const n = px.length;
+  if (n < 8) return null;
+  let mx = 0, my = 0;
+  for (let i = 0; i < n; i++) { mx += px[i]; my += py[i]; }
+  mx /= n; my /= n;
+  let sc = 0;
+  for (let i = 0; i < n; i++) sc += Math.hypot(px[i] - mx, py[i] - my);
+  sc = sc / n || 1;
+  const M = Array.from({ length: 5 }, () => new Float64Array(5)), v = new Float64Array(5);
+  for (let i = 0; i < n; i++) {
+    const x = (px[i] - mx) / sc, y = (py[i] - my) / sc;
+    const row = [x * x, x * y, y * y, x, y];
+    for (let a = 0; a < 5; a++) {
+      v[a] += row[a];
+      for (let b = 0; b < 5; b++) M[a][b] += row[a] * row[b];
+    }
+  }
+  const s = solve(M, v);
+  if (!s) return null;
+  const [A, B, C, D, E] = s;
+  const det = 4 * A * C - B * B;
+  if (det <= 0) return null;
+  const x0 = (B * E - 2 * C * D) / det, y0 = (B * D - 2 * A * E) / det;
+  const F = A * x0 * x0 + B * x0 * y0 + C * y0 * y0 + D * x0 + E * y0 - 1;
+  const tr = A + C, dd = Math.sqrt(Math.max(0, (A - C) * (A - C) + B * B));
+  const l1 = (tr - dd) / 2, l2 = (tr + dd) / 2;          // l1 ≤ l2 → большая ось у l1
+  if (l1 <= 0 || F >= 0) return null;
+  const a = Math.sqrt(-F / l1) * sc, b = Math.sqrt(-F / l2) * sc;
+  // направление малой оси = собственный вектор для l2
+  let ang = Math.abs(B) < 1e-12 ? (A > C ? 0 : Math.PI / 2) : Math.atan2(l2 - A, B / 2);
+  return { cx: x0 * sc + mx, cy: y0 * sc + my, a, b, minorAngle: ang };
+}
+BP.fitEllipse = fitEllipse;
+
+function solve(M, v) {                     // Гаусс с выбором главного
+  const n = v.length, A = M.map((r, i) => [...r, v[i]]);
+  for (let c = 0; c < n; c++) {
+    let p = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    if (Math.abs(A[p][c]) < 1e-12) return null;
+    [A[c], A[p]] = [A[p], A[c]];
+    for (let r = 0; r < n; r++) {
+      if (r === c) continue;
+      const f = A[r][c] / A[c][c];
+      for (let k = c; k <= n; k++) A[r][k] -= f * A[c][k];
+    }
+  }
+  return A.map((r, i) => r[n] / r[i]);
+}
+
+/** Точки края круга вдоль лучей (субпиксельно). g — сглаженная яркость. */
+function rayEdges(g, w, h, cx, cy, r, N = 72, lo = 0.75, hi = 1.25, pol = 0) {
+  const px = [], py = [], st = [];
+  const step = 0.5;
+  for (let k = 0; k < N; k++) {
+    const t = 2 * Math.PI * k / N, c = Math.cos(t), s = Math.sin(t);
+    let best = 0, bi = -1;
+    const vals = [];
+    for (let d = lo * r - step; d <= hi * r + step + 1e-6; d += step) vals.push(bil(g, w, h, cx + c * d, cy + s * d));
+    const der = [];
+    for (let i = 1; i < vals.length - 1; i++) der.push((vals[i + 1] - vals[i - 1]) / (2 * step));
+    const sg = pol || 0;
+    for (let i = 0; i < der.length; i++) {
+      const v = sg ? sg * der[i] : Math.abs(der[i]);
+      if (v > best) { best = v; bi = i; }
+    }
+    if (bi < 0 || best < 1.0) continue;
+    if (sg) {          // у блина бывают внутренние кольца того же знака — берём самый внешний сильный край
+      for (let i = der.length - 2; i > bi; i--) {
+        const v = sg * der[i];
+        if (v >= 0.5 * best && v >= sg * der[i - 1] && v >= sg * der[i + 1]) { bi = i; best = v; break; }
+      }
+    }
+    let off = 0;
+    const av = v => (sg ? sg * v : Math.abs(v));
+    if (bi > 0 && bi < der.length - 1) {
+      const a = av(der[bi - 1]), b = best, cc = av(der[bi + 1]);
+      const den = a - 2 * b + cc;
+      if (den < 0) off = 0.5 * (a - cc) / den;
+    }
+    const d = lo * r + (bi + off) * step;
+    if (cx + c * d < 1 || cy + s * d < 1 || cx + c * d > w - 2 || cy + s * d > h - 2) continue;
+    px.push(cx + c * d); py.push(cy + s * d); st.push(best);
+  }
+  return { px, py, st, N };
+}
+BP.rayEdges = rayEdges;
+
+function refineCircle(g, w, h, cx, cy, r, lo = 0.75, hi = 1.25, pol = 0, fixedR = 0) {
+  const e = rayEdges(g, w, h, cx, cy, r, 72, lo, hi, pol);
+  if (e.px.length < 12) return null;
+  const c = fixedR ? fixedRadiusCircle(e.px, e.py, fixedR, cx, cy) : robustCircle(e.px, e.py);
+  if (!c) return null;
+  c.coverage = c.inliers.length / e.N;
+  c.edges = { px: c.inliers.map(i => e.px[i]), py: c.inliers.map(i => e.py[i]) };
+  return c;
+}
+BP.refineCircle = refineCircle;
+
+function boxBlur(src, w, h, R) {               // через интегральное изображение
+  const I = new Float64Array((w + 1) * (h + 1));
+  for (let y = 0; y < h; y++) {
+    let row = 0;
+    for (let x = 0; x < w; x++) { row += src[y * w + x]; I[(y + 1) * (w + 1) + x + 1] = I[y * (w + 1) + x + 1] + row; }
+  }
+  const out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - R), y1 = Math.min(h, y + R + 1);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - R), x1 = Math.min(w, x + R + 1);
+      out[y * w + x] = (I[y1 * (w + 1) + x1] - I[y0 * (w + 1) + x1] - I[y1 * (w + 1) + x0] + I[y0 * (w + 1) + x0]) / ((x1 - x0) * (y1 - y0));
+    }
+  }
+  return out;
+}
+
+/** Насколько по окружности край одного знака: 1 — идеальный круг (тёмный на светлом или наоборот), ~0 — шум. */
+function signedCircleScore(g, w, h, cx, cy, r, thr, K = 90) {
+  let s = 0, cnt = 0;
+  for (let k = 0; k < K; k++) {
+    const c = Math.cos(2 * Math.PI * k / K), sn = Math.sin(2 * Math.PI * k / K);
+    let best = 0;
+    for (let dr = -1.5; dr <= 1.5; dr += 0.75) {
+      const rr = r + dr;
+      const x1 = cx + c * (rr + 1), y1 = cy + sn * (rr + 1), x0 = cx + c * (rr - 1), y0 = cy + sn * (rr - 1);
+      if (x0 < 0 || y0 < 0 || x1 < 0 || y1 < 0 || x0 > w - 1 || x1 > w - 1 || y0 > h - 1 || y1 > h - 1) continue;
+      const d = 0.5 * (bil(g, w, h, x1, y1) - bil(g, w, h, x0, y0));
+      if (Math.abs(d) > Math.abs(best)) best = d;
+    }
+    cnt++;
+    s += Math.sign(best) * Math.min(1, Math.abs(best) / thr);
+  }
+  return cnt > K * 0.5 ? Math.abs(s) / K : 0;
+}
+BP.signedCircleScore = signedCircleScore;
+
+// ---------------------------------------------------------------- поиск блина на кадре
+/** Возвращает до 6 кандидатов {cx,cy,r,score}, лучший первым. gray — Uint8 */
+BP.findPlates = function (gray, w, h) {
+  const g = blur5(gray, w, h);
+  const { gx, gy } = sobel(g, w, h);
+  const m = Math.min(w, h);
+  const rmin = Math.max(5, Math.round(m * 0.05)), rmax = Math.round(m * 0.38);
+  const mag = new Float32Array(w * h);
+  for (let i = 0; i < mag.length; i++) mag[i] = Math.hypot(gx[i], gy[i]);
+  const sorted = Float32Array.from(mag).sort();
+  const thr = Math.max(4, sorted[Math.floor(sorted.length * 0.9)]);
+  const acc = new Float32Array(w * h);
+  const ex = [], ey = [], edx = [], edy = [];
+  for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) {
+    const i = y * w + x;
+    if (mag[i] < thr) continue;
+    // подавление немаксимумов вдоль градиента
+    const dx = gx[i] / mag[i], dy = gy[i] / mag[i];
+    if (bil(mag, w, h, x + dx, y + dy) > mag[i] || bil(mag, w, h, x - dx, y - dy) > mag[i]) continue;
+    ex.push(x); ey.push(y); edx.push(dx); edy.push(dy);
+    for (let sgn = -1; sgn <= 1; sgn += 2) {
+      for (let r = rmin; r <= rmax; r++) {
+        const vx = Math.round(x + sgn * r * dx), vy = Math.round(y + sgn * r * dy);
+        if (vx < 0 || vy < 0 || vx >= w || vy >= h) break;
+        acc[vy * w + vx] += 1;
+      }
+    }
+  }
+  // пики карты голосов над локальным фоном (пёстрый фон даёт ровную «подложку»)
+  const accb = blur5(acc, w, h);
+  const bgA = boxBlur(acc, w, h, Math.max(8, Math.round(m * 0.05)));
+  for (let i = 0; i < accb.length; i++) accb[i] -= bgA[i];
+  const peaks = [];
+  const used = new Uint8Array(w * h);
+  const minDist = m * 0.04;
+  let top = 0;
+  for (let t = 0; t < 20; t++) {
+    let bi = -1, bv = 0;
+    for (let i = 0; i < accb.length; i++) if (!used[i] && accb[i] > bv) { bv = accb[i]; bi = i; }
+    if (bi < 0) break;
+    if (!top) top = bv;
+    if (bv < 0.12 * top) break;
+    const px = bi % w, py = (bi / w) | 0;
+    peaks.push([px, py]);
+    const R = Math.ceil(minDist);
+    for (let y = Math.max(0, py - R); y <= Math.min(h - 1, py + R); y++)
+      for (let x = Math.max(0, px - R); x <= Math.min(w - 1, px + R); x++)
+        if ((x - px) ** 2 + (y - py) ** 2 <= R * R) used[y * w + x] = 1;
+  }
+  const out = [];
+  for (const [pcx, pcy] of peaks) {
+    // радиус: край одного знака по всей окружности (блин темнее/светлее фона)
+    const sc = [];
+    let best = 0;
+    for (let r = rmin; r <= rmax; r++) { const v = signedCircleScore(g, w, h, pcx, pcy, r, thr); sc.push(v); best = Math.max(best, v); }
+    if (best < 0.35) continue;
+    let br = 0;
+    for (let k = sc.length - 1; k >= 0; k--) if (sc[k] >= 0.75 * best && (k === 0 || sc[k] >= sc[k - 1]) && (k === sc.length - 1 || sc[k] >= sc[k + 1])) { br = rmin + k; break; }
+    if (!br) continue;
+    const ref = refineCircle(g, w, h, pcx, pcy, br, 0.85, 1.15);
+    let c = { cx: pcx, cy: pcy, r: br };
+    if (ref && Math.hypot(ref.cx - pcx, ref.cy - pcy) < 0.25 * br && Math.abs(ref.r - br) < 0.15 * br) c = ref;
+    const fs = signedCircleScore(g, w, h, c.cx, c.cy, c.r, thr);
+    if (fs < 0.4 || c.r < rmin * 0.8) continue;
+    out.push({ cx: c.cx, cy: c.cy, r: c.r, score: fs * Math.pow(c.r / m, 0.3) });
+  }
+  out.sort((a, b) => b.score - a.score);
+  const uniq = [];
+  for (const c of out) if (!uniq.some(u => Math.hypot(u.cx - c.cx, u.cy - c.cy) < 0.5 * Math.max(u.r, c.r))) uniq.push(c);
+  return uniq.slice(0, 6);
+};
+
+/** Уточнить круг вокруг точки, которую выделил человек. */
+BP.snapCircle = function (gray, w, h, cx, cy, r) {
+  const g = blur5(gray, w, h);
+  const c = refineCircle(g, w, h, cx, cy, r, 0.75, 1.25);
+  if (c && Math.hypot(c.cx - cx, c.cy - cy) < 0.3 * r && c.r > 0.75 * r && c.r < 1.25 * r && c.coverage > 0.35) return c;
+  return { cx, cy, r, coverage: 0, manual: true };
+};
+
+// ---------------------------------------------------------------- слежение за блином
+/** frames: массив Uint8Array (серый, w×h). Возвращает {x[],y[],ok[],r,ellipse}. onProg(i) */
+BP.trackPlate = async function (frames, w, h, init, onProg, shouldStop) {
+  const n = frames.length;
+  const X = new Float64Array(n).fill(NaN), Y = new Float64Array(n).fill(NaN);
+  const r0 = init.r;
+  const K = 48, scales = [0.9, 0.95, 1, 1.05, 1.1];
+  const cosT = [], sinT = [];
+  for (let k = 0; k < K; k++) { cosT.push(Math.cos(2 * Math.PI * k / K)); sinT.push(Math.sin(2 * Math.PI * k / K)); }
+  const radii = [], rSeries = new Float64Array(n).fill(NaN);
+  const ellipses = [];
+  let cx = init.cx, cy = init.cy, vx = 0, vy = 0, lostRun = 0, refScore = 0, pol = 0;
+  let rc = r0;          // текущий радиус: при наклонной камере блин внизу кадра выглядит меньше, чем вверху
+  let last = performance.now();
+
+  function window(f, x0, y0, x1, y1) {   // сглаженный кусок кадра + градиенты
+    x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0));
+    x1 = Math.min(w - 1, Math.ceil(x1)); y1 = Math.min(h - 1, Math.ceil(y1));
+    const ww = x1 - x0 + 1, hh = y1 - y0 + 1;
+    const src = new Float32Array(ww * hh);
+    for (let y = 0; y < hh; y++) {
+      const so = (y + y0) * w + x0, d = y * ww;
+      for (let x = 0; x < ww; x++) src[d + x] = f[so + x];
+    }
+    const g = blur5(src, ww, hh);
+    const sb = sobel(g, ww, hh);
+    return { x0, y0, ww, hh, g, gx: sb.gx, gy: sb.gy };
+  }
+  function score(W, x, y, r) {
+    let s = 0;
+    for (let k = 0; k < K; k++) {
+      let best = 0;
+      for (const sc of scales) {
+        const px = x + cosT[k] * r * sc - W.x0, py = y + sinT[k] * r * sc - W.y0;
+        if (px < 1 || py < 1 || px > W.ww - 2 || py > W.hh - 2) continue;
+        const v = pol * (bil(W.gx, W.ww, W.hh, px, py) * cosT[k] + bil(W.gy, W.ww, W.hh, px, py) * sinT[k]);
+        if (v > best) best = v;
+      }
+      s += best;
+    }
+    return s / K;
+  }
+
+  for (let i = 0; i < n; i++) {
+    const f = frames[i];
+    const R = Math.min(1.6 * rc, (0.5 + Math.min(lostRun, 6) * 0.2) * rc);
+    const px = cx + vx, py = cy + vy;
+    const W = window(f, px - R - 1.4 * rc, py - R - 1.4 * rc, px + R + 1.4 * rc, py + R + 1.4 * rc);
+    if (i === 0) pol = polarity(W.g, W.ww, W.hh, init.cx - W.x0, init.cy - W.y0, rc);
+    let bs = -1, bx = px, by = py;
+    const stepG = Math.max(1, rc / 30);
+    for (let dy = -R; dy <= R; dy += stepG) for (let dx = -R; dx <= R; dx += stepG) {
+      if (dx * dx + dy * dy > R * R) continue;
+      const s = score(W, px + dx, py + dy, rc);
+      if (s > bs) { bs = s; bx = px + dx; by = py + dy; }
+    }
+    let ok = true;
+    if (i === 0) { bx = init.cx; by = init.cy; bs = score(W, bx, by, rc); refScore = bs; }
+    else if (bs < 0.4 * refScore) ok = false;
+    if (ok) {
+      // центр — по краю нужного знака при известном радиусе; радиус и овал — только по хорошо видимому ободу
+      const ref = refineCircle(W.g, W.ww, W.hh, bx - W.x0, by - W.y0, rc, 0.85, 1.15, pol);
+      const good = ref && Math.hypot(ref.cx + W.x0 - bx, ref.cy + W.y0 - by) < 0.15 * rc && ref.r > 0.88 * rc && ref.r < 1.12 * rc && ref.coverage > 0.75;
+      if (good) {
+        bx = ref.cx + W.x0; by = ref.cy + W.y0;
+        rc = 0.6 * rc + 0.4 * ref.r;
+      } else {
+        const fx = refineCircle(W.g, W.ww, W.hh, bx - W.x0, by - W.y0, rc, 0.85, 1.15, pol, rc);
+        if (fx && Math.hypot(fx.cx + W.x0 - bx, fx.cy + W.y0 - by) < 0.25 * rc && fx.coverage > 0.3) { bx = fx.cx + W.x0; by = fx.cy + W.y0; }
+      }
+      if (good) {
+        radii.push(ref.r);
+        if (ellipses.length < 400) {
+          const el = fitEllipse(ref.edges.px, ref.edges.py);
+          if (el) el.edges = { px: ref.edges.px.map(v => v + W.x0), py: ref.edges.py.map(v => v + W.y0) };
+          if (el && el.b / el.a > 0.5) { el.cx += W.x0; el.cy += W.y0; el.frame = i; ellipses.push(el); }
+        }
+      }
+      if (i > 0) { vx = 0.6 * (bx - cx) + 0.4 * vx; vy = 0.6 * (by - cy) + 0.4 * vy; }
+      cx = bx; cy = by; X[i] = bx; Y[i] = by; rSeries[i] = rc; lostRun = 0;
+      refScore = 0.95 * refScore + 0.05 * bs;
+    } else {
+      lostRun++;
+      cx += vx; cy += vy; vx *= 0.7; vy *= 0.7;
+    }
+    if (performance.now() - last > 30) {
+      last = performance.now();
+      if (onProg) onProg(i / n);
+      await new Promise(res => setTimeout(res, 0));
+      if (shouldStop && shouldStop()) return null;
+    }
+  }
+  return { x: X, y: Y, r: radii.length ? median(radii) : r0, rSeries, ellipses, lost: X.filter(v => !Number.isFinite(v)).length };
+};
+
+// ---------------------------------------------------------------- Лукас–Канаде
+const LK_LEVELS = 4, LK_WIN = 10;
+function buildPyr(gray, w, h) {
+  const lv = [{ d: Float32Array.from(gray), w, h }];
+  for (let L = 1; L < LK_LEVELS; L++) {
+    const p = lv[L - 1], b = blur5(p.d, p.w, p.h);
+    const nw = Math.max(1, p.w >> 1), nh = Math.max(1, p.h >> 1), d = new Float32Array(nw * nh);
+    for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) d[y * nw + x] = b[(2 * y) * p.w + 2 * x];
+    lv.push({ d, w: nw, h: nh });
+  }
+  return lv;
+}
+BP.buildPyr = buildPyr;
+
+function lkPoint(A, B, x, y, guess) {
+  const s0 = 1 << (LK_LEVELS - 1);
+  let gx = guess ? guess[0] / s0 : 0, gy = guess ? guess[1] / s0 : 0;
+  const N = (2 * LK_WIN + 1) ** 2;
+  const I = new Float32Array(N), Ix = new Float32Array(N), Iy = new Float32Array(N);
+  for (let L = LK_LEVELS - 1; L >= 0; L--) {
+    const a = A[L], b = B[L], s = 1 << L, px = x / s, py = y / s;
+    let gxx = 0, gxy = 0, gyy = 0, k = 0;
+    for (let dy = -LK_WIN; dy <= LK_WIN; dy++) for (let dx = -LK_WIN; dx <= LK_WIN; dx++, k++) {
+      const qx = px + dx, qy = py + dy;
+      I[k] = bil(a.d, a.w, a.h, qx, qy);
+      Ix[k] = 0.5 * (bil(a.d, a.w, a.h, qx + 1, qy) - bil(a.d, a.w, a.h, qx - 1, qy));
+      Iy[k] = 0.5 * (bil(a.d, a.w, a.h, qx, qy + 1) - bil(a.d, a.w, a.h, qx, qy - 1));
+      gxx += Ix[k] * Ix[k]; gxy += Ix[k] * Iy[k]; gyy += Iy[k] * Iy[k];
+    }
+    const det = gxx * gyy - gxy * gxy;
+    const minEig = (gxx + gyy - Math.sqrt((gxx - gyy) ** 2 + 4 * gxy * gxy)) / (2 * N);
+    if (det < 1e-6 || minEig < 1e-3) return null;
+    let vx = 0, vy = 0;
+    for (let it = 0; it < 20; it++) {
+      let bx = 0, by = 0;
+      k = 0;
+      for (let dy = -LK_WIN; dy <= LK_WIN; dy++) for (let dx = -LK_WIN; dx <= LK_WIN; dx++, k++) {
+        const d = I[k] - bil(b.d, b.w, b.h, px + gx + vx + dx, py + gy + vy + dy);
+        bx += d * Ix[k]; by += d * Iy[k];
+      }
+      const ex = (gyy * bx - gxy * by) / det, ey = (gxx * by - gxy * bx) / det;
+      vx += ex; vy += ey;
+      if (ex * ex + ey * ey < 1e-4) break;
+    }
+    if (L > 0) { gx = 2 * (gx + vx); gy = 2 * (gy + vy); } else { gx += vx; gy += vy; }
+  }
+  const nx = x + gx, ny = y + gy;
+  if (!Number.isFinite(nx) || nx < 0 || ny < 0 || nx > A[0].w - 1 || ny > A[0].h - 1) return null;
+  return [nx, ny];
+}
+
+/** Кэш пирамид. getGray(i) → Uint8Array */
+BP.PyrCache = class {
+  constructor(getGray, w, h, size = 6) { this.get = getGray; this.w = w; this.h = h; this.size = size; this.m = new Map(); }
+  pyr(i) {
+    if (this.m.has(i)) { const v = this.m.get(i); this.m.delete(i); this.m.set(i, v); return v; }
+    const p = buildPyr(this.get(i), this.w, this.h);
+    this.m.set(i, p);
+    if (this.m.size > this.size) this.m.delete(this.m.keys().next().value);
+    return p;
+  }
+};
+
+/** Путь точки от кадра f0 до f1 (включительно), координаты в пикселях серых кадров.
+    tick() вызывается на каждый кадр; может вернуть Promise для паузы. */
+BP.lkPath = async function (cache, f0, f1, pt, tick) {
+  const step = f1 >= f0 ? 1 : -1;
+  const out = [[pt[0], pt[1]]];
+  let p = [pt[0], pt[1]], v = [0, 0];
+  for (let f = f0; f !== f1; f += step) {
+    const A = cache.pyr(f), B = cache.pyr(f + step);
+    // начинаем поиск с прогноза «движется как на прошлом шаге» — так не теряем быстрые и смазанные движения
+    let found = null;
+    for (const g of (v[0] || v[1]) ? [v, [0, 0]] : [[0, 0]]) {
+      const nx = lkPoint(A, B, p[0], p[1], g);
+      if (!nx) continue;
+      const back = lkPoint(B, A, nx[0], nx[1], [p[0] - nx[0], p[1] - nx[1]]);
+      if (back && Math.hypot(back[0] - p[0], back[1] - p[1]) < 1.5) { found = nx; break; }
+    }
+    if (found) { v = [0.7 * (found[0] - p[0]) + 0.3 * v[0], 0.7 * (found[1] - p[1]) + 0.3 * v[1]]; p = found; }
+    else { p = [p[0] + v[0] * 0.8, p[1] + v[1] * 0.8]; v = [v[0] * 0.8, v[1] * 0.8]; }
+    out.push([p[0], p[1]]);
+    const t = tick && tick();
+    if (t && t.then) await t;
+  }
+  return out;
+};
+
+// ---------------------------------------------------------------- поправка на камеру
+/** Гомография «повернуть камеру в ровное положение»: наклон вверх/вниз (pitch, + = камера смотрит вниз),
+    поворот вбок (yaw), завал горизонта (roll, + = по часовой). f — фокус в пикселях. */
+BP.cameraRectifier = function (W, H, pitchDeg, yawDeg, rollDeg, f) {
+  const cx = W / 2, cy = H / 2;
+  const t = pitchDeg * Math.PI / 180, p = yawDeg * Math.PI / 180, r = -rollDeg * Math.PI / 180;
+  const Rx = [[1, 0, 0], [0, Math.cos(t), Math.sin(t)], [0, -Math.sin(t), Math.cos(t)]];
+  const Ry = [[Math.cos(p), 0, Math.sin(p)], [0, 1, 0], [-Math.sin(p), 0, Math.cos(p)]];
+  const Rz = [[Math.cos(r), -Math.sin(r), 0], [Math.sin(r), Math.cos(r), 0], [0, 0, 1]];
+  const mul = (A, B) => A.map(row => B[0].map((_, j) => row.reduce((s, v, k) => s + v * B[k][j], 0)));
+  const R = mul(mul(Ry, Rx), Rz);
+  const identity = !pitchDeg && !yawDeg && !rollDeg;
+  return function (x, y) {
+    if (identity || !Number.isFinite(x)) return [x, y];
+    const dx = (x - cx) / f, dy = (y - cy) / f;
+    const X = R[0][0] * dx + R[0][1] * dy + R[0][2], Y = R[1][0] * dx + R[1][1] * dy + R[1][2], Z = R[2][0] * dx + R[2][1] * dy + R[2][2];
+    if (Z <= 1e-6) return [NaN, NaN];
+    return [cx + f * X / Z, cy + f * Y / Z];
+  };
+};
+
+/** Собственные числа/векторы симметричной 3×3 (Якоби). */
+function eigSym3(M) {
+  const a = M.map(r => r.slice()), V = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  for (let sweep = 0; sweep < 50; sweep++) {
+    const off = Math.abs(a[0][1]) + Math.abs(a[0][2]) + Math.abs(a[1][2]);
+    if (off < 1e-15) break;
+    for (const [p, q] of [[0, 1], [0, 2], [1, 2]]) {
+      if (Math.abs(a[p][q]) < 1e-18) continue;
+      const th = 0.5 * Math.atan2(2 * a[p][q], a[q][q] - a[p][p]);
+      const c = Math.cos(th), s = Math.sin(th);
+      for (let k = 0; k < 3; k++) {
+        const akp = a[k][p], akq = a[k][q];
+        a[k][p] = c * akp - s * akq; a[k][q] = s * akp + c * akq;
+      }
+      for (let k = 0; k < 3; k++) {
+        const apk = a[p][k], aqk = a[q][k];
+        a[p][k] = c * apk - s * aqk; a[q][k] = s * apk + c * aqk;
+      }
+      for (let k = 0; k < 3; k++) {
+        const vkp = V[k][p], vkq = V[k][q];
+        V[k][p] = c * vkp - s * vkq; V[k][q] = s * vkp + c * vkq;
+      }
+    }
+  }
+  return { vals: [a[0][0], a[1][1], a[2][2]], vecs: [0, 1, 2].map(j => [V[0][j], V[1][j], V[2][j]]) };
+}
+
+/** Две возможные нормали к плоскости блина по его овалу на кадре (в осях камеры). */
+BP.circleNormals = function (el, f, cx, cy) {
+  const th = el.minorAngle - Math.PI / 2, a = el.a, b = el.b, x0 = el.cx, y0 = el.cy;
+  const co = Math.cos(th), si = Math.sin(th);
+  const A = co * co / (a * a) + si * si / (b * b), B = si * co * (1 / (a * a) - 1 / (b * b)), C = si * si / (a * a) + co * co / (b * b);
+  const Cm = [[A, B, -(A * x0 + B * y0)], [B, C, -(B * x0 + C * y0)], [-(A * x0 + B * y0), -(B * x0 + C * y0), A * x0 * x0 + 2 * B * x0 * y0 + C * y0 * y0 - 1]];
+  const K = [[f, 0, cx], [0, f, cy], [0, 0, 1]];
+  const KT = [[f, 0, 0], [0, f, 0], [cx, cy, 1]];
+  const mul = (X, Y) => X.map(r => Y[0].map((_, j) => r.reduce((s, v, k) => s + v * Y[k][j], 0)));
+  const Q = mul(mul(KT, Cm), K);
+  const { vals, vecs } = eigSym3(Q);
+  let lam = vals.slice();
+  if (vals.filter(v => v > 0).length === 1) lam = lam.map(v => -v);
+  const idx = [0, 1, 2].sort((i, j) => lam[j] - lam[i]);     // λ1 ≥ λ2 > 0 > λ3
+  const [l1, l2, l3] = idx.map(i => lam[i]);
+  if (!(l2 > 0 && l3 < 0)) return null;
+  const e1 = vecs[idx[0]], e3 = vecs[idx[2]];
+  const g = Math.sqrt((l1 - l2) / (l1 - l3)), hh = Math.sqrt((l2 - l3) / (l1 - l3));
+  const out = [];
+  for (const s of [1, -1]) {
+    let n = [0, 1, 2].map(k => s * g * e1[k] + hh * e3[k]);
+    const nn = Math.hypot(n[0], n[1], n[2]);
+    n = n.map(v => v / nn);
+    if (n[2] < 0) n = n.map(v => -v);
+    out.push(n);
+  }
+  return out;
+};
+
+function anglesFromNormal(n, rollDeg) {
+  const r = -rollDeg * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
+  const nx = c * n[0] - s * n[1], ny = s * n[0] + c * n[1], nz = n[2];
+  return { pitch: Math.atan2(-ny, nz) * 180 / Math.PI, yaw: Math.asin(Math.max(-1, Math.min(1, -nx))) * 180 / Math.PI };
+}
+
+/** Камера по овалам блина на нескольких кадрах. ells: [{cx,cy,a,b,minorAngle}] в пикселях кадра W×H. */
+BP.estimateCamera = function (ells, W, H, f, rollDeg = 0, where = "level") {
+  const sols = [];
+  for (const el of ells) {
+    const ns = BP.circleNormals(el, f, W / 2, H / 2);
+    if (ns) sols.push(ns.map(n => anglesFromNormal(n, rollDeg)));
+  }
+  if (sols.length < 3) return null;
+  // из двух решений на каждом кадре истинное одинаково на всех кадрах — берём самое согласованное
+  const cands = [];
+  for (const seed of sols[Math.floor(sols.length / 2)]) {
+    const d = (q) => Math.hypot(q.pitch - seed.pitch, q.yaw - seed.yaw);
+    const pick = sols.map(pair => (d(pair[0]) < d(pair[1]) ? pair[0] : pair[1]));
+    const p = median(pick.map(q => q.pitch)), y = median(pick.map(q => q.yaw));
+    const spread = median(pick.map(q => Math.hypot(q.pitch - p, q.yaw - y)));
+    cands.push({ pitch: p, yaw: y, spread });
+  }
+  // овал даёт два решения; какое верное — подсказывает человек: камера на уровне штанги, выше (смотрит вниз) или ниже (вверх)
+  const tilt = (c) => Math.hypot(c.pitch, c.yaw);
+  let best = cands.slice().sort((a, b) => tilt(a) - tilt(b))[0];
+  if (where === "down" || where === "up") {
+    const sg = where === "down" ? 1 : -1;
+    const ok = cands.filter(c => sg * c.pitch > 2).sort((a, b) => a.spread - b.spread);
+    if (ok.length) best = ok[0];
+  }
+  const ambiguous = Math.abs(cands[0].spread - cands[1].spread) < 0.3 * Math.max(cands[0].spread, cands[1].spread);
+  return { pitch: best.pitch, yaw: best.yaw, ambiguous, spread: best.spread,
+    ratio: median(ells.map(e => e.b / e.a)), alt: cands.find(c => c !== best), n: sols.length };
+};
+
+/** Завал горизонта по линии, которая в жизни вертикальна (стойка, косяк): подбираем так, чтобы после поправки она стала отвесной. */
+BP.rollFromVertical = function (p1, p2, W, H, f, pitch, yaw) {
+  const lean = (roll) => {
+    const rect = BP.cameraRectifier(W, H, pitch, yaw, roll, f);
+    const a = rect(p1[0], p1[1]), b = rect(p2[0], p2[1]);
+    const top = a[1] < b[1] ? a : b, bot = a[1] < b[1] ? b : a;
+    return Math.atan2(top[0] - bot[0], bot[1] - top[1]) * 180 / Math.PI;
+  };
+  let best = 0, bv = Infinity;
+  for (let r = -45; r <= 45; r += 0.5) { const v = Math.abs(lean(r)); if (v < bv) { bv = v; best = r; } }
+  for (let r = best - 0.5; r <= best + 0.5; r += 0.02) { const v = Math.abs(lean(r)); if (v < bv) { bv = v; best = r; } }
+  return best;
+};
+
+/** Фокус в пикселях: «экв. мм» объектива → пиксели (по длинной стороне кадра; видео со стабилизацией
+    обрезается примерно на 10%, поэтому ×1.1). */
+BP.focalPx = function (W, H, mmEquiv) { return mmEquiv * 1.1 / 36 * Math.max(W, H); };
+
+/** Какие из кругов-кандидатов двигаются по видео (блин на грифе), а какие стоят (на стойке). */
+BP.rankByMotion = function (frames, w, h, cands) {
+  const n = frames.length, idx = [];
+  const K = Math.min(16, n);
+  for (let k = 0; k < K; k++) idx.push(Math.round(k * (n - 1) / Math.max(1, K - 1)));
+  const blurred = idx.map(i => blur5(frames[i], w, h));
+  const g0 = blurred[0];
+  const { gx, gy } = sobel(g0, w, h);
+  const mags = [];
+  for (let i = 0; i < gx.length; i += 7) mags.push(Math.hypot(gx[i], gy[i]));
+  mags.sort((a, b) => a - b);
+  const thr = Math.max(4, mags[Math.floor(mags.length * 0.9)]);
+  for (const c of cands) {
+    const s0 = signedCircleScore(g0, w, h, c.cx, c.cy, c.r, thr) || 1e-6;
+    const rel = blurred.slice(1).map(g => signedCircleScore(g, w, h, c.cx, c.cy, c.r, thr) / s0);
+    c.moves = Math.max(0, Math.min(1, 1 - median(rel)));
+    c.rank = c.score * (0.35 + c.moves);
+  }
+  return cands.slice().sort((a, b) => b.rank - a.rank);
+};
+
+// ---------------------------------------------------------------- ряды
+function savgol(y, window, poly = 2) {
+  const n = y.length;
+  window = window | 1;
+  if (window > n) window = n % 2 ? n : n - 1;
+  if (window <= poly + 1 || n < 3) return Float64Array.from(y);
+  const half = window >> 1;
+  // коэффициенты сглаживания (центр) для poly=2
+  const m = half;
+  const coeffs = [];
+  const S2 = m * (m + 1) * (2 * m + 1) / 3, S4 = m * (m + 1) * (2 * m + 1) * (3 * m * m + 3 * m - 1) / 15, N = 2 * m + 1;
+  for (let k = -m; k <= m; k++) coeffs.push((S4 - S2 * k * k) / (N * S4 - S2 * S2));
+  const out = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    let s = 0;
+    for (let k = -m; k <= m; k++) { let j = i + k; if (j < 0) j = 0; else if (j >= n) j = n - 1; s += coeffs[k + m] * y[j]; }
+    out[i] = s;
+  }
+  return out;
+}
+BP.savgol = savgol;
+
+function fillNan(a, maxGap) {
+  const n = a.length, out = Float64Array.from(a), keep = new Uint8Array(n);
+  const good = [];
+  for (let i = 0; i < n; i++) if (Number.isFinite(a[i])) good.push(i);
+  if (!good.length) return { out, keep: keep.fill(1), empty: true };
+  for (let i = 0; i < n; i++) {
+    if (Number.isFinite(a[i])) continue;
+    let j = i;
+    while (j < n && !Number.isFinite(a[j])) j++;
+    const L = i - 1, R = j;
+    for (let k = i; k < j; k++) {
+      if (L < 0) out[k] = a[R];
+      else if (R >= n) out[k] = a[L];
+      else out[k] = a[L] + (a[R] - a[L]) * (k - L) / (R - L);
+      if (maxGap != null && (j - i > maxGap || L < 0 || R >= n)) keep[k] = 1;
+    }
+    i = j - 1;
+  }
+  return { out, keep };
+}
+function smoothSeries(a, window, maxGap) {
+  const { out, keep, empty } = fillNan(a, maxGap);
+  if (empty) return Float64Array.from(a);
+  const s = savgol(out, window);
+  for (let i = 0; i < s.length; i++) if (keep[i]) s[i] = NaN;
+  return s;
+}
+BP.smoothSeries = smoothSeries;
+
+function gradient(y, t) {
+  const n = y.length, g = new Float64Array(n);
+  if (n < 2) return g;
+  g[0] = (y[1] - y[0]) / (t[1] - t[0]);
+  g[n - 1] = (y[n - 1] - y[n - 2]) / (t[n - 1] - t[n - 2]);
+  for (let i = 1; i < n - 1; i++) {
+    const h1 = t[i] - t[i - 1], h2 = t[i + 1] - t[i];
+    g[i] = (y[i + 1] * h1 * h1 - y[i - 1] * h2 * h2 + y[i] * (h2 * h2 - h1 * h1)) / (h1 * h2 * (h1 + h2));
+  }
+  return g;
+}
+
+// ---------------------------------------------------------------- углы
+function angle3(a, b, c) {
+  const v1x = a[0] - b[0], v1y = a[1] - b[1], v2x = c[0] - b[0], v2y = c[1] - b[1];
+  const n = Math.hypot(v1x, v1y) * Math.hypot(v2x, v2y);
+  if (!(n > 1e-9)) return NaN;
+  return Math.acos(Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / n))) * 180 / Math.PI;
+}
+function incline(top, hip) {
+  const dx = top[0] - hip[0], dy = top[1] - hip[1];
+  if (!Number.isFinite(dx + dy)) return NaN;
+  return Math.atan2(Math.abs(dy), Math.abs(dx)) * 180 / Math.PI;
+}
+
+BP.EXERCISES = { bench: "Жим лёжа", squat: "Приседание", deadlift: "Становая тяга" };
+BP.POINTS = {
+  bench: [["shoulder", "Плечо"], ["elbow", "Локоть"], ["wrist", "Кисть"]],
+  squat: [["torso", "Верх корпуса"], ["hip", "Таз"], ["knee", "Колено"], ["ankle", "Голеностоп"]],
+  deadlift: [["torso", "Верх корпуса"], ["hip", "Таз"], ["knee", "Колено"], ["ankle", "Голеностоп"]],
+};
+BP.POINT_HINT = {
+  torso: "верх туловища, чуть ниже шеи (на уровне плеча)",
+  hip: "тазобедренный сустав (сбоку, где бедро входит в таз)",
+  knee: "центр колена сбоку",
+  ankle: "косточка голеностопа",
+  shoulder: "плечевой сустав",
+  elbow: "локоть",
+  wrist: "запястье",
+};
+BP.BONES = {
+  bench: [["shoulder", "elbow"], ["elbow", "wrist"]],
+  squat: [["torso", "hip"], ["hip", "knee"], ["knee", "ankle"]],
+  deadlift: [["torso", "hip"], ["hip", "knee"], ["knee", "ankle"]],
+};
+BP.ANGLE_AT = { "Локоть": "elbow", "Колено": "knee", "Таз": "hip", "Корпус": null };
+BP.ANGLE_HINT = {
+  "Локоть": "угол в локте (плечо–локоть–кисть)",
+  "Колено": "угол в колене (бедро–колено–голень)",
+  "Таз": "угол в тазу/пояснице (верх корпуса–таз–колено)",
+  "Корпус": "наклон корпуса к горизонтали",
+};
+
+/** J: {name: [x,y]} → {угол: градусы} */
+BP.anglesAt = function (J, ex) {
+  if (ex === "bench") return { "Локоть": angle3(J.shoulder, J.elbow, J.wrist) };
+  return { "Колено": angle3(J.hip, J.knee, J.ankle), "Таз": angle3(J.torso, J.hip, J.knee), "Корпус": incline(J.torso, J.hip) };
+};
+
+// ---------------------------------------------------------------- повторы
+const UP_V = 0.02;
+BP.PHASE_V = 0.06;
+function argmax(a, s, e) { let b = s; for (let i = s; i <= e; i++) if (a[i] > a[b]) b = i; return b; }
+function detectReps(t, y, vy, ex) {
+  const n = y.length;
+  let ymin = Infinity, ymax = -Infinity;
+  for (const v of y) if (Number.isFinite(v)) { ymin = Math.min(ymin, v); ymax = Math.max(ymax, v); }
+  const rng = ymax - ymin;
+  if (n < 5 || !(rng >= 0.05)) return [];
+  const minDisp = Math.max(0.07, 0.35 * rng);
+  const runs = [];
+  for (let i = 0; i < n;) {
+    if (vy[i] > UP_V) { let j = i; while (j < n && vy[j] > UP_V) j++; runs.push([i, j - 1]); i = j; } else i++;
+  }
+  const merged = [];
+  for (const [s, e] of runs) {
+    if (merged.length) {
+      const pe = merged[merged.length - 1][1];
+      let mn = Infinity;
+      for (let k = pe; k <= s; k++) mn = Math.min(mn, y[k]);
+      if (t[s] - t[pe] < 0.35 && y[pe] - mn < 0.03) { merged[merged.length - 1][1] = e; continue; }
+    }
+    merged.push([s, e]);
+  }
+  const reps = [];
+  let prevEnd = 0;
+  for (let [s, e] of merged) {
+    if (y[e] - y[s] < minDisp) continue;
+    const pk = argmax(vy, s, e);
+    const th = Math.max(0.05, 0.06 * vy[pk]);
+    s = pk; while (s > prevEnd && vy[s - 1] > th) s--;
+    e = pk; while (e < n - 1 && vy[e + 1] > th) e++;
+    s = Math.max(prevEnd, s - 1); e = Math.min(n - 1, e + 1);
+    const disp = y[e] - y[s];
+    if (disp < minDisp || t[e] <= t[s]) continue;
+    let peak = -Infinity;
+    for (let k = s; k <= e; k++) peak = Math.max(peak, vy[k]);
+    const rep = { start: s, end: e, rom: disp, mcv: disp / (t[e] - t[s]), peak, tUp: t[e] - t[s], tDown: null, topBefore: null };
+    if (ex !== "deadlift") {
+      let first = -1;
+      for (let k = prevEnd; k <= s; k++) if (vy[k] < -th) { first = k; break; }
+      if (first >= 0) {
+        let top = first;
+        while (top > prevEnd && vy[top - 1] < -0.02) top--;
+        if (y[top] - y[s] > 0.5 * disp) { rep.tDown = t[s] - t[top]; rep.topBefore = top; }
+      }
+    }
+    reps.push(rep);
+    prevEnd = e;
+  }
+  return reps;
+}
+BP.detectReps = detectReps;
+
+// ---------------------------------------------------------------- анализ целиком
+/**
+ * input: {exercise, t[], bar:{x[],y[]} (пиксели кадра), plateR (px), plateEdges? , plateMM,
+ *         joints: {names[], track: n×P×2} | null, rect(x,y)→[x,y]}
+ */
+BP.analyze = function (inp) {
+  const ex = inp.exercise, t = Float64Array.from(inp.t), n = t.length;
+  const rect = inp.rect || ((x, y) => [x, y]);
+  const dts = [];
+  for (let i = 1; i < n; i++) dts.push(t[i] - t[i - 1]);
+  const dt = median(dts) || 1 / 30;
+  const odd = v => Math.max(5, Math.round(v) | 1);
+  // гриф — в «выпрямленных» координатах
+  const bx = new Float64Array(n), by = new Float64Array(n);
+  for (let i = 0; i < n; i++) { const p = rect(inp.bar.x[i], inp.bar.y[i]); bx[i] = p[0]; by[i] = p[1]; }
+  const wb = odd(0.2 / dt);
+  const sx = smoothSeries(bx, wb), sy = smoothSeries(by, wb);
+  const sxRaw = smoothSeries(inp.bar.x, wb), syRaw = smoothSeries(inp.bar.y, wb);
+  // масштаб: радиус блина после поправки камеры (после неё блин — круг одного размера по всему кадру)
+  let rRect = inp.plateR;
+  if (inp.plateEdges && inp.plateEdges.length) {
+    const rs = [];
+    for (const e of inp.plateEdges) {
+      const px = [], py = [];
+      for (let k = 0; k < e.px.length; k++) { const p = rect(e.px[k], e.py[k]); px.push(p[0]); py.push(p[1]); }
+      const c = robustCircle(px, py);
+      if (c) rs.push(c.r);
+    }
+    if (rs.length) rRect = median(rs);
+  }
+  const mpp = (inp.plateMM / 1000) / (2 * rRect);
+  let ymaxPx = -Infinity;
+  for (const v of sy) if (Number.isFinite(v)) ymaxPx = Math.max(ymaxPx, v);
+  const x0 = Number.isFinite(sx[0]) ? sx[0] : median(sx);
+  const xm = sx.map(v => (v - x0) * mpp), ym = sy.map(v => (ymaxPx - v) * mpp);
+  const wv = odd(0.08 / dt);
+  const vy = savgol(gradient(fillNan(ym).out, t), wv), vx = savgol(gradient(fillNan(xm).out, t), wv);
+  const reps = detectReps(t, fillNan(ym).out, vy, ex);
+  const phase = Array.from(vy, v => v > BP.PHASE_V ? "up" : v < -BP.PHASE_V ? "down" : "hold");
+  const repNo = new Int32Array(n);
+  reps.forEach((r, k) => { for (let i = r.start; i < n; i++) repNo[i] = k + 1; });
+
+  // суставы
+  let joints = null, angles = {};
+  const jointsRaw = {};
+  if (inp.joints) {
+    joints = {};
+    const wm = Math.max(3, Math.round(0.1 / dt) | 1);
+    inp.joints.names.forEach((name, k) => {
+      const ax = new Float64Array(n), ay = new Float64Array(n), rx = new Float64Array(n), ry = new Float64Array(n);
+      for (let i = 0; i < n; i++) {
+        const q = inp.joints.track[i][k];
+        rx[i] = q[0]; ry[i] = q[1];
+        const p = rect(q[0], q[1]); ax[i] = p[0]; ay[i] = p[1];
+      }
+      joints[name] = { x: smoothSeries(ax, wm), y: smoothSeries(ay, wm) };
+      jointsRaw[name] = { x: smoothSeries(rx, wm), y: smoothSeries(ry, wm) };
+    });
+    const names = Object.keys(BP.anglesAt(Object.fromEntries(inp.joints.names.map(nm => [nm, [0, 0]])), ex));
+    names.forEach(a => { angles[a] = new Float64Array(n); });
+    for (let i = 0; i < n; i++) {
+      const J = {};
+      for (const nm of inp.joints.names) J[nm] = [joints[nm].x[i], joints[nm].y[i]];
+      const A = BP.anglesAt(J, ex);
+      for (const a of names) angles[a][i] = A[a];
+    }
+  }
+  for (const r of reps) {
+    r.anglesBottom = {}; r.anglesTop = {};
+    for (const [a, arr] of Object.entries(angles)) {
+      if (Number.isFinite(arr[r.start])) r.anglesBottom[a] = arr[r.start];
+      if (Number.isFinite(arr[r.end])) r.anglesTop[a] = arr[r.end];
+    }
+    r.depthCm = null;
+    if (ex === "squat" && joints && Number.isFinite(joints.hip.y[r.start]) && Number.isFinite(joints.knee.y[r.start]))
+      r.depthCm = (joints.hip.y[r.start] - joints.knee.y[r.start]) * mpp * 100;
+  }
+  const speed = vy.map((v, i) => Math.hypot(v, vx[i]));
+  return { exercise: ex, n, t, dt, mpp, rRect, xm, ym, vy, vx, speed, phase, repNo, reps, angles, joints, jointsRaw,
+    barPx: { x: sxRaw, y: syRaw }, lost: inp.bar.x.filter(v => !Number.isFinite(v)).length };
+};
+
+BP.summary = function (res, meta) {
+  const ex = res.exercise, reps = res.reps, out = [];
+  out.push(`Упражнение: ${BP.EXERCISES[ex]}`);
+  if (meta.name) out.push(`Видео: ${meta.name}`);
+  out.push(`Масштаб: блин ${meta.plateMM} мм = ${(2 * res.rRect).toFixed(0)} px → 1 px ≈ ${(res.mpp * 1000).toFixed(1)} мм`);
+  if (meta.cameraText) out.push(`Камера: ${meta.cameraText}`);
+  out.push(`Повторов найдено: ${reps.length}`, "");
+  reps.forEach((r, k) => {
+    let s = `Повтор ${k + 1}: средняя скорость подъёма ${r.mcv.toFixed(2)} м/с, пик ${r.peak.toFixed(2)} м/с, амплитуда ${(r.rom * 100).toFixed(0)} см, подъём ${r.tUp.toFixed(2)} с`;
+    if (r.tDown != null) s += `, опускание ${r.tDown.toFixed(2)} с`;
+    out.push(s);
+    const pos = ex === "deadlift" ? "старт" : "низ";
+    const fmt = o => Object.entries(o).map(([a, v]) => `${BP.ANGLE_HINT[a].split(" (")[0]} ${v.toFixed(0)}°`).join(", ");
+    if (Object.keys(r.anglesBottom).length) out.push(`    ${pos}: ${fmt(r.anglesBottom)}`);
+    if (Object.keys(r.anglesTop).length) out.push(`    верх: ${fmt(r.anglesTop)}`);
+    if (r.depthCm != null) {
+      const d = r.depthCm;
+      out.push(`    глубина: таз ${d > 0 ? "ниже" : "выше"} колена на ≈${Math.abs(d).toFixed(0)} см (${d > 0 ? "ниже параллели" : "не дошёл до параллели"})`);
+    }
+  });
+  if (reps.length >= 2) {
+    const best = Math.max(...reps.map(r => r.mcv)), last = reps[reps.length - 1].mcv;
+    out.push("", `Потеря скорости (лучший → последний повтор): ${(100 * (best - last) / best).toFixed(0)}%`);
+  }
+  if (!reps.length) out.push("Повторы не найдены: проверь, что камера сбоку и блин виден всё видео.");
+  let mn = Infinity, mx = -Infinity;
+  for (const v of res.xm) if (Number.isFinite(v)) { mn = Math.min(mn, v); mx = Math.max(mx, v); }
+  if (Number.isFinite(mn)) out.push(`Горизонтальный разброс грифа: ${((mx - mn) * 100).toFixed(1)} см`);
+  if (res.lost > 0.2 * res.n) out.push(`Внимание: блин терялся на ${res.lost} из ${res.n} кадров.`);
+  return out.join("\n");
+};
+
+BP.csv = function (res) {
+  const names = Object.keys(res.angles);
+  const ph = { up: "подъём", down: "опускание", hold: "стоп" };
+  const f = (v, d) => Number.isFinite(v) ? v.toFixed(d).replace(".", ",") : "";
+  const rows = [["кадр", "время_с", "гриф_x_px", "гриф_y_px", "гриф_x_см", "гриф_высота_см", "верт_скорость_м_с", "полная_скорость_м_с", "фаза", "повтор", ...names.map(a => a + "_град")].join(";")];
+  for (let i = 0; i < res.n; i++)
+    rows.push([i, f(res.t[i], 3), f(res.barPx.x[i], 1), f(res.barPx.y[i], 1), f(res.xm[i] * 100, 1), f(res.ym[i] * 100, 1),
+      f(res.vy[i], 3), f(res.speed[i], 3), ph[res.phase[i]], res.repNo[i], ...names.map(a => f(res.angles[a][i], 1))].join(";"));
+  return "﻿" + rows.join("\r\n");
+};
+
+G.BP = BP;
+})(typeof window !== "undefined" ? window : globalThis);
+
+</script>
+<script>
+/* BarPath — интерфейс страницы */
+(function () {
+"use strict";
+const BP = window.BP;
+const $ = (s) => document.querySelector(s);
+const COLORS = ["#ff5a5a", "#ffc531", "#4fd35f", "#4aa8ff"];
+const S = { exercise: "squat" };
+window.BPAPP = S;                        // для отладки/тестов
+const ED = {};
+S.ED = ED;
+
+// ------------------------------------------------------------ мелочи
+function show(id) {
+  for (const s of ["s-start", "s-load", "s-plate", "s-points", "s-result"]) $("#" + s).classList.toggle("hidden", s !== id);
+  window.scrollTo(0, 0);
+}
+let toastT = 0;
+function toast(msg, ms = 2600) {
+  let el = $(".toast");
+  if (!el) { el = document.createElement("div"); el.className = "toast"; document.body.appendChild(el); }
+  el.textContent = msg; el.classList.remove("hidden");
+  clearTimeout(toastT); toastT = setTimeout(() => el.classList.add("hidden"), ms);
+}
+const sleep0 = () => new Promise(r => setTimeout(r, 0));
+function fmtDeg(v) { return Number.isFinite(v) ? v.toFixed(0) + "°" : "—"; }
+function baseName() { return (S.file ? S.file.name.replace(/\.[^.]+$/, "") : "barpath").replace(/[\\/:*?"<>|]+/g, "_").slice(0, 80); }
+
+// скачивание: в артефакте — через downloads, в обычном браузере — ссылкой
+let dlCap = null;
+const dlReady = (async () => {
+  try { if (window.claude && window.claude.use) dlCap = await window.claude.use("downloads"); } catch (e) { dlCap = null; }
+  return dlCap;
+})();
+const inSandbox = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
+async function saveFile(name, blob) {
+  if (dlCap) {
+    try {
+      const r = await dlCap.save({ filename: name, data: blob });
+      if (r && r.status === "saved") toast("Сохранено: " + name);
+      return;
+    } catch (e) {
+      const code = e && e.code;
+      if (code === "declined") return;
+      if (code === "rate_limited") { toast("Подожди секунду и нажми ещё раз"); return; }
+      if (code === "host_unavailable") { toast("Это приложение не умеет сохранять файлы — открой страницу в браузере или на компьютере", 5000); return; }
+      if (code === "too_large") { toast("Файл слишком большой для сохранения здесь", 4000); return; }
+      // иначе пробуем обычным способом
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  if (inSandbox && !dlCap) $("#dlNote").textContent = "Если файл не скачался: картинку можно сохранить долгим нажатием, видео — из меню плеера.";
+}
+
+// ------------------------------------------------------------ шаг 1
+$("#exSeg").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  for (const x of $("#exSeg").children) x.classList.toggle("on", x === b);
+  S.exercise = b.dataset.v;
+});
+$("#fileIn").addEventListener("change", () => {
+  const f = $("#fileIn").files[0];
+  if (!f) return;
+  S.file = f;
+  $("#fileName").textContent = f.name + " · " + (f.size / 1048576).toFixed(1) + " МБ";
+  $("#startBtn").disabled = false;
+});
+$("#startBtn").addEventListener("click", () => start().catch(err => { console.error(err); alertBox(err.message || String(err)); show("s-start"); }));
+$("#newVideo").addEventListener("click", () => { stopVideoRender(); location.hash = ""; show("s-start"); });
+
+function alertBox(msg) { toast("Ошибка: " + msg, 6000); }
+
+async function start() {
+  S.plateMM = parseFloat($("#plateMM").value) || 450;
+  S.lens = parseFloat($("#lens").value) || 26;
+  S.camWhere = $("#camWhere").value;
+  S.anglesMode = $("#anglesMode").value;
+  S.roll = 0; S.vertLine = null; S.camManual = null;
+  show("s-load");
+  $("#loadTitle").textContent = "Читаю видео…";
+  await readVideo(S.file, p => { $("#loadBar").style.width = (p * 100).toFixed(1) + "%"; });
+  $("#loadTitle").textContent = "Ищу блин…";
+  $("#loadBar").style.width = "100%";
+  await sleep0();
+  const c0 = BP.findPlates(S.gray[0], S.tw, S.th);
+  S.cands = BP.rankByMotion(S.gray, S.tw, S.th, c0);
+  S.candIdx = 0;
+  S.plate = S.cands[0] || null;
+  await plateScreen();
+}
+
+// ------------------------------------------------------------ чтение видео
+async function readVideo(file, prog) {
+  const url = URL.createObjectURL(file);
+  const v = document.createElement("video");
+  v.muted = true; v.defaultMuted = true; v.playsInline = true; v.setAttribute("playsinline", ""); v.setAttribute("muted", ""); v.preload = "auto";
+  // видео видно на экране, пока читается: Safari может не отдавать кадры невидимого видео
+  v.className = "readv";
+  const host = $("#loadVideo"); host.innerHTML = ""; host.appendChild(v);
+  v.src = url;
+  // запуск прямо в момент нажатия «Начать»: иначе iPhone (особенно в режиме энергосбережения) может запретить воспроизведение
+  const unlock = v.play();
+  if (unlock && unlock.catch) unlock.catch(() => {});
+  try {
+    await new Promise((res, rej) => {
+      if (v.readyState >= 1) return res();
+      v.onloadedmetadata = res;
+      v.onerror = () => rej(new Error("браузер не смог открыть это видео. Попробуй другое видео или сними заново."));
+    });
+    v.pause();
+    if (v.currentTime > 0) await new Promise(r => { v.onseeked = r; v.currentTime = 0; setTimeout(r, 1500); });
+    const vw = v.videoWidth, vh = v.videoHeight, dur = v.duration;
+    if (!vw || !vh) throw new Error("видео без изображения");
+    const sc = Math.min(1, 1280 / Math.max(vw, vh));
+    const W = Math.max(2, Math.round(vw * sc / 2) * 2), H = Math.max(2, Math.round(vh * sc / 2) * 2);
+    const est = Math.max(60, (Number.isFinite(dur) ? dur : 60) * 60);
+    let ts = Math.min(1, 640 / Math.max(W, H), Math.sqrt(200e6 / est / (W * H)));
+    ts = Math.max(ts, Math.min(1, 360 / Math.max(W, H)));
+    const tw = Math.round(W * ts), th = Math.round(H * ts);
+    for (const b of bmpCache.values()) b.then(x => x.close && x.close()).catch(() => {});
+    bmpCache.clear();
+    Object.assign(S, { W, H, tw, th, sc: W / tw, frames: [], gray: [], trackRes: null, res: null });
+    const cf = document.createElement("canvas"); cf.width = W; cf.height = H;
+    const cfx = cf.getContext("2d");
+    const ct = document.createElement("canvas"); ct.width = tw; ct.height = th;
+    const ctx = ct.getContext("2d", { willReadFrequently: true });
+    const pend = [];
+    let last = -1;
+    const grab = (mt) => {
+      if (!(mt > last + 1e-4)) return;
+      last = mt;
+      cfx.drawImage(v, 0, 0, W, H);
+      const rec = { t: mt, jpg: null };
+      S.frames.push(rec);
+      pend.push(new Promise(r => cf.toBlob(b => { rec.jpg = b; r(); }, "image/jpeg", 0.86)));
+      ctx.drawImage(cf, 0, 0, tw, th);
+      const d = ctx.getImageData(0, 0, tw, th).data, g = new Uint8Array(tw * th);
+      for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = (77 * d[j] + 150 * d[j + 1] + 29 * d[j + 2]) >> 8;
+      S.gray.push(g);
+      if (Number.isFinite(dur) && dur > 0) prog(Math.min(1, mt / dur));
+    };
+    if (v.requestVideoFrameCallback) {
+      await new Promise((res, rej) => {
+        let done = false, lastTick = performance.now();
+        const fin = () => { if (!done) { done = true; clearInterval(wd); res(); } };
+        const cb = (now, md) => { lastTick = performance.now(); grab(md.mediaTime); if (!done && !v.ended) v.requestVideoFrameCallback(cb); };
+        v.requestVideoFrameCallback(cb);
+        v.onended = () => setTimeout(fin, 200);
+        const wd = setInterval(() => {                       // если браузер «заснул» на паузе
+          if (done) return;
+          if (v.paused && !v.ended) v.play().catch(() => {});
+          if (performance.now() - lastTick > 4000 && S.frames.length > 5) fin();
+        }, 1000);
+        v.play().catch(e => {
+          clearInterval(wd);
+          rej(new Error("браузер не дал проиграть видео (" + e.message + "). Нажми «Начать» ещё раз; на iPhone можно выключить режим энергосбережения."));
+        });
+      });
+    } else {                                                  // запасной путь — перемотка по кадрам
+      const step = 1 / 30;
+      for (let t = 0; t < dur; t += step) {
+        await new Promise(r => { v.onseeked = r; v.currentTime = t; });
+        grab(t + 1e-3);
+      }
+    }
+    await Promise.all(pend);
+    if (S.frames.length < 10) throw new Error("из видео удалось прочитать слишком мало кадров");
+    const t0 = S.frames[0].t;
+    for (const f of S.frames) f.t -= t0;
+    const dts = [];
+    for (let i = 1; i < S.frames.length; i++) dts.push(S.frames[i].t - S.frames[i - 1].t);
+    S.fps = 1 / BP.median(dts);
+    S.n = S.frames.length;
+  } finally {
+    v.pause(); v.removeAttribute("src"); v.load(); v.remove();
+    $("#loadVideo").innerHTML = "";
+    URL.revokeObjectURL(url);
+  }
+}
+
+// кадры как картинки (с небольшим кэшем)
+const bmpCache = new Map();
+async function frameBitmap(i) {
+  if (bmpCache.has(i)) return bmpCache.get(i);
+  const p = createImageBitmap(S.frames[i].jpg);
+  bmpCache.set(i, p);
+  if (bmpCache.size > 12) {
+    const k = bmpCache.keys().next().value;
+    const old = bmpCache.get(k); bmpCache.delete(k);
+    old.then(b => b.close && b.close()).catch(() => {});
+  }
+  return p;
+}
+
+// ------------------------------------------------------------ холст с кадром (общий для экранов)
+class Stage {
+  constructor(stageEl, canvas, maxH) {
+    this.el = stageEl; this.cv = canvas; this.ctx = canvas.getContext("2d"); this.maxH = maxH;
+    this.ro = new ResizeObserver(() => this.layout());
+    this.ro.observe(stageEl.parentElement);
+  }
+  layout() {
+    const pw = this.el.parentElement.clientWidth;
+    const maxH = Math.max(240, window.innerHeight - this.maxH);
+    let w = pw, h = pw * S.H / S.W;
+    if (h > maxH) { h = maxH; w = h * S.W / S.H; }
+    this.el.style.width = Math.round(w) + "px"; this.el.style.height = Math.round(h) + "px";
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.cv.width = Math.round(w * dpr); this.cv.height = Math.round(h * dpr);
+    this.k = this.cv.width / S.W;          // пиксели холста на пиксель кадра
+    this.cssK = w / S.W;
+    if (this.onLayout) this.onLayout();
+  }
+  toFrame(ev) {
+    const r = this.cv.getBoundingClientRect();
+    return [(ev.clientX - r.left) / r.width * S.W, (ev.clientY - r.top) / r.height * S.H];
+  }
+}
+
+// ------------------------------------------------------------ шаг «блин»
+let plateStage = null, plateMode = "view", plateDrag = null, vertPts = [];
+async function plateScreen() {
+  show("s-plate");
+  if (!plateStage) {
+    plateStage = new Stage($("#plateStage"), $("#plateCv"), 140);
+    plateStage.onLayout = drawPlate;
+    const cv = $("#plateCv");
+    cv.addEventListener("pointerdown", plateDown);
+    cv.addEventListener("pointermove", plateMove);
+    cv.addEventListener("pointerup", plateUp);
+    cv.addEventListener("pointercancel", () => { plateDrag = null; drawPlate(); });
+  }
+  plateMode = S.plate ? "view" : "manual";
+  vertPts = S.vertLine ? S.vertLine.slice() : [];
+  S.bmp0 = await frameBitmap(0);
+  plateStage.layout();
+  updatePlateUI();
+}
+function updatePlateUI() {
+  const n = S.cands.length;
+  $("#plateQ").textContent = plateMode === "manual" ? "Обведи блин" : (S.plate ? "Зелёный круг — блин на штанге?" : "Блин не найден");
+  $("#plateNext").disabled = n < 2 || plateMode !== "view";
+  $("#plateNext").textContent = n > 1 ? `Другой круг (${S.candIdx + 1} из ${n})` : "Другой круг";
+  $("#plateYes").disabled = !S.plate;
+  $("#plateManualNote").classList.toggle("hidden", plateMode !== "manual");
+  $("#plateInfo").textContent = !S.plate ? "Нажми «Обвести блин вручную»." :
+    (S.plate.manual ? "Круг поставлен вручную." : (S.plate.moves != null && S.plate.moves < 0.15 ? "Этот круг почти не двигается по видео — возможно, это блин на стойке." : ""));
+  $("#vertBtn").textContent = plateMode === "vert" ? "Нажми верх и низ линии…" : "Отметить вертикаль";
+  $("#vertInfo").textContent = S.vertLine ? "Линия отмечена — завал учтётся." : "";
+  drawPlate();
+}
+function drawPlate() {
+  const st = plateStage; if (!st || !S.bmp0) return;
+  const c = st.ctx, k = st.k;
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.drawImage(S.bmp0, 0, 0, st.cv.width, st.cv.height);
+  const circ = plateDrag && plateMode === "manual" ? plateDrag : (S.plate ? { cx: S.plate.cx * S.sc, cy: S.plate.cy * S.sc, r: S.plate.r * S.sc } : null);
+  if (circ) {
+    c.lineWidth = Math.max(2, 3 * k); c.strokeStyle = "#3dff6e";
+    c.beginPath(); c.arc(circ.cx * k, circ.cy * k, circ.r * k, 0, 7); c.stroke();
+    c.fillStyle = "#3dff6e"; c.beginPath(); c.arc(circ.cx * k, circ.cy * k, 4 * (window.devicePixelRatio || 1), 0, 7); c.fill();
+  }
+  const vp = vertPts.length ? vertPts : [];
+  if (vp.length) {
+    c.strokeStyle = "#4aa8ff"; c.fillStyle = "#4aa8ff"; c.lineWidth = Math.max(2, 2 * k);
+    c.beginPath(); vp.forEach((p, i) => (i ? c.lineTo(p[0] * k, p[1] * k) : c.moveTo(p[0] * k, p[1] * k))); c.stroke();
+    for (const p of vp) { c.beginPath(); c.arc(p[0] * k, p[1] * k, 5 * (window.devicePixelRatio || 1), 0, 7); c.fill(); }
+  }
+}
+function plateDown(e) {
+  const p = plateStage.toFrame(e);
+  if (plateMode === "vert") {
+    if (vertPts.length >= 2) vertPts = [];
+    vertPts.push(p);
+    if (vertPts.length === 2) { S.vertLine = vertPts.slice(); plateMode = "view"; }
+    updatePlateUI();
+    return;
+  }
+  if (plateMode !== "manual") return;
+  try { $("#plateCv").setPointerCapture(e.pointerId); } catch (err) { /* не важно */ }
+  plateDrag = { cx: p[0], cy: p[1], r: 1 };
+}
+function plateMove(e) {
+  if (!plateDrag) return;
+  const p = plateStage.toFrame(e);
+  plateDrag.r = Math.hypot(p[0] - plateDrag.cx, p[1] - plateDrag.cy);
+  drawPlate();
+}
+function plateUp() {
+  if (!plateDrag) return;
+  const d = plateDrag; plateDrag = null;
+  if (d.r < 6) { drawPlate(); return; }
+  const c = BP.snapCircle(S.gray[0], S.tw, S.th, d.cx / S.sc, d.cy / S.sc, d.r / S.sc);
+  S.plate = { cx: c.cx, cy: c.cy, r: c.r, manual: true };
+  plateMode = "view";
+  updatePlateUI();
+}
+$("#plateNext").addEventListener("click", () => {
+  if (S.cands.length < 2) return;
+  S.candIdx = (S.candIdx + 1) % S.cands.length;
+  S.plate = S.cands[S.candIdx];
+  updatePlateUI();
+});
+$("#plateManual").addEventListener("click", () => { plateMode = "manual"; updatePlateUI(); });
+$("#vertBtn").addEventListener("click", () => { plateMode = "vert"; vertPts = []; updatePlateUI(); });
+$("#vertClear").addEventListener("click", () => { S.vertLine = null; vertPts = []; plateMode = "view"; updatePlateUI(); });
+$("#plateYes").addEventListener("click", () => runTracking().catch(err => { console.error(err); alertBox(err.message); show("s-plate"); }));
+
+async function runTracking() {
+  show("s-load");
+  $("#loadTitle").textContent = "Веду гриф по видео…";
+  $("#loadNote").textContent = "";
+  const tr = await BP.trackPlate(S.gray, S.tw, S.th, S.plate, p => { $("#loadBar").style.width = (p * 100).toFixed(1) + "%"; });
+  S.trackRes = tr;
+  estimateCamera();
+  if (S.anglesMode === "manual") await pointsScreen();
+  else await analyzeAndShow();
+}
+
+// ------------------------------------------------------------ камера
+function focal() { return BP.focalPx(S.W, S.H, S.lens); }
+function estimateCamera() {
+  const tr = S.trackRes, sc = S.sc;
+  const ells = tr.ellipses.map(e => ({ cx: e.cx * sc, cy: e.cy * sc, a: e.a * sc, b: e.b * sc, minorAngle: e.minorAngle }));
+  let roll = 0, est = null;
+  for (let it = 0; it < 3; it++) {
+    est = BP.estimateCamera(ells, S.W, S.H, focal(), roll, S.camWhere);
+    if (!S.vertLine) break;
+    roll = BP.rollFromVertical(S.vertLine[0], S.vertLine[1], S.W, S.H, focal(), est ? est.pitch : 0, est ? est.yaw : 0);
+  }
+  S.camAuto = { pitch: est ? est.pitch : 0, yaw: est ? est.yaw : 0, roll, est };
+  if (!S.camManual) S.cam = Object.assign({}, S.camAuto, { mode: "auto" });
+}
+function camText() {
+  const c = S.cam;
+  if (c.mode === "off") return "без поправки";
+  const parts = [];
+  parts.push(Math.abs(c.pitch) < 1 ? "наклона нет" : `наклон ${Math.abs(c.pitch).toFixed(0)}° ${c.pitch > 0 ? "вниз" : "вверх"}`);
+  parts.push(Math.abs(c.yaw) < 1 ? "смотрит строго сбоку" : `повёрнута вбок на ${Math.abs(c.yaw).toFixed(0)}°`);
+  if (Math.abs(c.roll) >= 0.5) parts.push(`завал ${c.roll.toFixed(1)}°`);
+  return parts.join(", ") + (c.mode === "auto" ? " (определено по форме блина)" : " (задано вручную)");
+}
+
+// ------------------------------------------------------------ шаг «точки»
+function edKey() { return "barpath:" + [S.file.name, S.file.size, S.exercise, S.W, S.H, S.n].join("|"); }
+async function pointsScreen() {
+  show("s-points");
+  const defs = BP.POINTS[S.exercise];
+  Object.assign(ED, {
+    names: defs.map(d => d[0]), labels: defs.map(d => d[1]),
+    bones: BP.BONES[S.exercise].map(([a, b]) => [defs.findIndex(d => d[0] === a), defs.findIndex(d => d[0] === b)]),
+    cur: ED.cur || 0, sel: 0, drag: null, busy: false, playing: false, todo: [], scrub: false,
+  });
+  const P = ED.names.length;
+  if (!ED.anchors || ED.forFile !== edKey()) {
+    ED.forFile = edKey();
+    ED.anchors = Array.from({ length: P }, () => new Map());
+    ED.track = Array.from({ length: S.n }, () => Array.from({ length: P }, () => [NaN, NaN]));
+    ED.cur = 0;
+    try {                                                     // точки с прошлого раза для этого видео
+      const saved = JSON.parse(localStorage.getItem(ED.forFile) || "null");
+      if (saved && saved.length === P) {
+        saved.forEach((arr, k) => arr.forEach(([f, x, y]) => { if (f < S.n) ED.anchors[k].set(f, [x, y]); }));
+        ED.todo = ED.names.map((_, k) => [k, null]).filter(([k]) => ED.anchors[k].size);
+        if (ED.todo.length) edMsg("Подгрузил точки с прошлого раза для этого видео.");
+      }
+    } catch (e) { /* нет хранилища — не страшно */ }
+  }
+  ED.cache = new BP.PyrCache(i => S.gray[i], S.tw, S.th, 8);
+  if (!ED.stage) {
+    ED.stage = new Stage($("#edStage"), $("#edCv"), 130);
+    ED.stage.onLayout = () => { edLayoutTl(); edDraw(); };
+    edWire();
+  }
+  ED.sel = edNextUnset();
+  edBuildList();
+  ED.stage.layout();
+  await edGoto(ED.cur, true);
+  if (ED.todo.length && edAllSet()) edRunJob();
+}
+function edNextUnset() { for (let k = 0; k < ED.names.length; k++) if (!ED.anchors[k].size) return k; return ED.sel || 0; }
+function edAllSet() { return ED.anchors.every(a => a.size > 0); }
+function edMsg(t) { const el = $("#edMsg"); el.textContent = t || ""; el.classList.toggle("hidden", !t); }
+function edBuildList() {
+  const box = $("#ptList"); box.innerHTML = "";
+  ED.names.forEach((nm, k) => {
+    const row = document.createElement("div");
+    row.className = "pt"; row.dataset.k = k;
+    const dot = document.createElement("span"); dot.className = "dot"; dot.style.background = COLORS[k];
+    const lb = document.createElement("span"); lb.className = "nm"; lb.textContent = `${k + 1}  ${ED.labels[k]}`; lb.style.color = COLORS[k];
+    const st = document.createElement("span"); st.className = "st";
+    row.append(dot, lb, st);
+    row.addEventListener("click", () => { if (ED.busy) return; ED.sel = k; edPanel(); edDraw(); });
+    box.appendChild(row);
+  });
+}
+function edPanel() {
+  $("#edFrame").textContent = `кадр ${ED.cur + 1} из ${S.n} · ${S.frames[ED.cur].t.toFixed(2)} с`;
+  [...$("#ptList").children].forEach((row, k) => {
+    row.classList.toggle("sel", k === ED.sel);
+    const st = row.querySelector(".st"), na = ED.anchors[k].size;
+    st.textContent = na ? `правок: ${na}${ED.anchors[k].has(ED.cur) ? " · тут ■" : ""}` : "не поставлена";
+    st.classList.toggle("no", !na);
+  });
+  const nm = ED.names[ED.sel];
+  $("#ptHint").innerHTML = "";
+  const b = document.createElement("b"); b.textContent = `Ставишь: ${ED.labels[ED.sel]}`; b.style.color = COLORS[ED.sel];
+  $("#ptHint").append(b, document.createTextNode(" — " + BP.POINT_HINT[nm]));
+  const pc = ED.track[ED.cur][ED.sel];
+  if (pc.every(Number.isFinite) && edOnPlate(ED.cur, pc))
+    $("#ptHint").append(document.createElement("br"), document.createTextNode("Точка на блине: её не видно, поэтому программа ведёт её вместе со штангой."));
+  $("#bRemove").disabled = ED.busy || !(ED.anchors[ED.sel].has(ED.cur) && ED.anchors[ED.sel].size > 1);
+  const J = {}; ED.names.forEach((n2, k) => { J[n2] = edPt(ED.cur, k); });
+  const A = BP.anglesAt(J, S.exercise), box = $("#angNow"); box.innerHTML = "";
+  let any = false;
+  for (const [a, v] of Object.entries(A)) {
+    if (!Number.isFinite(v)) continue;
+    any = true;
+    const x = document.createElement("span"); x.textContent = a; const y = document.createElement("span"); y.textContent = v.toFixed(0) + "°";
+    box.append(x, y);
+  }
+  if (!any) { const x = document.createElement("span"); x.className = "mut small"; x.textContent = "поставь все точки"; box.append(x); }
+  $("#bPlay").textContent = ED.playing ? "❚❚" : "▶";
+  for (const id of ["#bB10", "#bB1", "#bPlay", "#bF1", "#bF10", "#edDone"]) $(id).disabled = ED.busy;
+}
+function edPt(f, k) {
+  if (ED.drag && ED.drag.k === k && f === ED.cur) return [ED.drag.x, ED.drag.y];
+  return ED.track[f][k];
+}
+async function edGoto(f, force) {
+  f = Math.max(0, Math.min(S.n - 1, f | 0));
+  if (ED.todo.length && !force) { edRunJob(); return; }       // сначала доводим поставленные точки
+  ED.cur = f;
+  ED.bmp = await frameBitmap(f);
+  if (ED.cur !== f) return;
+  edDraw(); edPanel(); edDrawTl();
+}
+function edDraw() {
+  const st = ED.stage; if (!st || !ED.bmp) return;
+  const c = st.ctx, k = st.k, dpr = Math.min(2, window.devicePixelRatio || 1);
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.drawImage(ED.bmp, 0, 0, st.cv.width, st.cv.height);
+  const pts = ED.names.map((_, j) => edPt(ED.cur, j));
+  c.lineWidth = 2.5 * dpr; c.strokeStyle = "rgba(255,255,255,.9)";
+  for (const [a, b] of ED.bones) {
+    if (!pts[a].every(Number.isFinite) || !pts[b].every(Number.isFinite)) continue;
+    c.beginPath(); c.moveTo(pts[a][0] * k, pts[a][1] * k); c.lineTo(pts[b][0] * k, pts[b][1] * k); c.stroke();
+  }
+  const rr = 6 * dpr;
+  pts.forEach((p, j) => {
+    if (!p.every(Number.isFinite)) return;
+    const x = p[0] * k, y = p[1] * k;
+    c.fillStyle = COLORS[j]; c.strokeStyle = "#000"; c.lineWidth = 1.5 * dpr;
+    c.beginPath();
+    if (ED.anchors[j].has(ED.cur) || (ED.drag && ED.drag.k === j)) c.rect(x - rr, y - rr, 2 * rr, 2 * rr); else c.arc(x, y, rr, 0, 7);
+    c.fill(); c.stroke();
+    if (j === ED.sel) { c.strokeStyle = "#fff"; c.lineWidth = 2 * dpr; c.beginPath(); c.arc(x, y, rr * 2.2, 0, 7); c.stroke(); }
+    c.font = `700 ${13 * dpr}px system-ui,sans-serif`; c.lineWidth = 3 * dpr; c.strokeStyle = "#000"; c.fillStyle = COLORS[j];
+    c.strokeText(String(j + 1), x + rr + 3 * dpr, y - rr - 2 * dpr); c.fillText(String(j + 1), x + rr + 3 * dpr, y - rr - 2 * dpr);
+  });
+  if (ED.drag) edMagnifier(c, ED.drag.x, ED.drag.y, dpr);
+}
+function edMagnifier(c, fx, fy, dpr) {           // лупа: увеличенный кусок кадра в углу
+  const st = ED.stage, size = Math.round(Math.min(170 * dpr, st.cv.width * 0.38)), zoom = 3;
+  const srcW = size / st.k / zoom;
+  const left = fx * st.k > st.cv.width / 2;
+  const ox = left ? 8 * dpr : st.cv.width - size - 8 * dpr, oy = 8 * dpr;
+  c.save();
+  c.beginPath(); c.rect(ox, oy, size, size); c.clip();
+  c.fillStyle = "#000"; c.fillRect(ox, oy, size, size);
+  c.drawImage(ED.bmp, fx - srcW / 2, fy - srcW / 2, srcW, srcW, ox, oy, size, size);
+  const pts = ED.names.map((_, j) => edPt(ED.cur, j));
+  const map = (p) => [ox + (p[0] - (fx - srcW / 2)) / srcW * size, oy + (p[1] - (fy - srcW / 2)) / srcW * size];
+  c.lineWidth = 2 * dpr; c.strokeStyle = "rgba(255,255,255,.8)";
+  for (const [a, b] of ED.bones) {
+    if (!pts[a].every(Number.isFinite) || !pts[b].every(Number.isFinite)) continue;
+    const A = map(pts[a]), B = map(pts[b]); c.beginPath(); c.moveTo(...A); c.lineTo(...B); c.stroke();
+  }
+  c.strokeStyle = COLORS[ED.drag.k]; c.lineWidth = 1.5 * dpr;
+  c.beginPath(); c.moveTo(ox + size / 2, oy); c.lineTo(ox + size / 2, oy + size); c.moveTo(ox, oy + size / 2); c.lineTo(ox + size, oy + size / 2); c.stroke();
+  c.restore();
+  c.strokeStyle = "#fff"; c.lineWidth = 2 * dpr; c.strokeRect(ox, oy, size, size);
+}
+function edLayoutTl() {
+  const cv = $("#tlCv"), dpr = Math.min(2, window.devicePixelRatio || 1);
+  cv.style.width = ED.stage.el.style.width;
+  cv.width = Math.round(cv.clientWidth * dpr); cv.height = Math.round(46 * dpr);
+  edDrawTl();
+}
+function edDrawTl() {
+  const cv = $("#tlCv"), c = cv.getContext("2d"), dpr = Math.min(2, window.devicePixelRatio || 1);
+  const W = cv.width, H = cv.height, x0 = 10 * dpr, x1 = W - 10 * dpr;
+  c.clearRect(0, 0, W, H);
+  c.fillStyle = "#2a2e36"; c.fillRect(x0, 6 * dpr, x1 - x0, H - 12 * dpr);
+  const P = ED.names.length, rowH = (H - 16 * dpr) / P;
+  ED.anchors.forEach((a, k) => {
+    c.fillStyle = COLORS[k];
+    for (const f of a.keys()) {
+      const x = x0 + f / Math.max(1, S.n - 1) * (x1 - x0);
+      c.fillRect(x - 1.5 * dpr, 8 * dpr + k * rowH, 3 * dpr, rowH - 1);
+    }
+  });
+  const x = x0 + ED.cur / Math.max(1, S.n - 1) * (x1 - x0);
+  c.fillStyle = "#fff"; c.fillRect(x - 2 * dpr, 0, 4 * dpr, H);
+}
+function edWire() {
+  const cv = $("#edCv");
+  const hitR = (e) => (e.pointerType === "mouse" ? 14 : 26) / ED.stage.cssK;
+  cv.addEventListener("pointerdown", (e) => {
+    if (ED.busy) return;
+    e.preventDefault();
+    ED.playing = false;
+    const [x, y] = ED.stage.toFrame(e);
+    let best = -1, bd = hitR(e);
+    ED.names.forEach((_, k) => {
+      const p = ED.track[ED.cur][k];
+      if (p.every(Number.isFinite)) { const d = Math.hypot(p[0] - x, p[1] - y); if (d < bd) { bd = d; best = k; } }
+    });
+    let k = best;
+    if (k < 0) k = ED.sel;
+    else ED.sel = k;
+    // палец закрывает точку — при касании «берём» точку с её места, при новой точке ставим под палец
+    const p = ED.track[ED.cur][k];
+    const grabbed = best >= 0;
+    ED.drag = { k, x: grabbed ? p[0] : x, y: grabbed ? p[1] : y, dx: grabbed ? p[0] - x : 0, dy: grabbed ? p[1] - y : 0, id: e.pointerId };
+    try { cv.setPointerCapture(e.pointerId); } catch (err) { /* не важно */ }
+    edDraw(); edPanel();
+  });
+  cv.addEventListener("pointermove", (e) => {
+    if (!ED.drag || ED.busy || e.pointerId !== ED.drag.id) return;
+    const [x, y] = ED.stage.toFrame(e);
+    ED.drag.x = Math.max(0, Math.min(S.W - 1, x + ED.drag.dx)); ED.drag.y = Math.max(0, Math.min(S.H - 1, y + ED.drag.dy));
+    edDraw();
+  });
+  const up = (e) => {
+    if (!ED.drag || e.pointerId !== ED.drag.id) return;
+    const d = ED.drag; ED.drag = null;
+    if (ED.busy) { edDraw(); return; }
+    edPlace(d.k, d.x, d.y);
+  };
+  cv.addEventListener("pointerup", up);
+  cv.addEventListener("pointercancel", (e) => { if (ED.drag && e.pointerId === ED.drag.id) { ED.drag = null; edDraw(); } });
+  // полоса перемотки
+  const tl = $("#tlCv");
+  const tlGo = (e) => {
+    const r = tl.getBoundingClientRect(), x0 = 10, x1 = r.width - 10;
+    edGoto(Math.round((e.clientX - r.left - x0) / (x1 - x0) * (S.n - 1)));
+  };
+  tl.addEventListener("pointerdown", (e) => { if (ED.busy) return; ED.playing = false; ED.scrub = true; try { tl.setPointerCapture(e.pointerId); } catch (err) { /* не важно */ } tlGo(e); });
+  tl.addEventListener("pointermove", (e) => { if (ED.scrub && !ED.busy) tlGo(e); });
+  tl.addEventListener("pointerup", () => { ED.scrub = false; });
+  tl.addEventListener("pointercancel", () => { ED.scrub = false; });
+  // кнопки
+  const nav = (d) => () => { if (ED.busy) return; ED.playing = false; edGoto(ED.cur + d); };
+  $("#bB10").onclick = nav(-10); $("#bB1").onclick = nav(-1); $("#bF1").onclick = nav(1); $("#bF10").onclick = nav(10);
+  $("#bPlay").onclick = () => edTogglePlay();
+  $("#bRemove").onclick = () => edRemove(ED.sel);
+  $("#edDone").onclick = () => edFinish();
+  document.addEventListener("keydown", (e) => {
+    if ($("#s-points").classList.contains("hidden") || ED.busy) return;
+    if (e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+    const k = e.key.toLowerCase(), code = e.code;
+    let used = true;
+    if (code === "KeyA" || k === "arrowleft") { ED.playing = false; edGoto(ED.cur - 1); }
+    else if (code === "KeyD" || k === "arrowright") { ED.playing = false; edGoto(ED.cur + 1); }
+    else if (code === "KeyQ") { ED.playing = false; edGoto(ED.cur - 10); }
+    else if (code === "KeyE") { ED.playing = false; edGoto(ED.cur + 10); }
+    else if (code === "Space") edTogglePlay();
+    else if (code === "KeyX" || k === "delete" || k === "backspace") edRemove(ED.sel);
+    else if (k === "enter") edFinish();
+    else if (/^[1-9]$/.test(e.key) && +e.key <= ED.names.length) { ED.sel = +e.key - 1; edPanel(); edDraw(); }
+    else used = false;
+    if (used) e.preventDefault();
+  });
+}
+function edPlace(k, x, y) {
+  const first = !ED.anchors[k].size;
+  ED.anchors[k].set(ED.cur, [x, y]);
+  ED.track[ED.cur][k] = [x, y];
+  ED.todo.push([k, ED.cur]);
+  if (first) {
+    ED.sel = edNextUnset();
+    if (!edAllSet()) edMsg("");
+  }
+  edSave();
+  edDraw(); edPanel(); edDrawTl();
+  if (edAllSet()) edRunJob();                  // ведём по видео: все точки поставлены (или это правка)
+}
+function edRemove(k) {
+  if (ED.busy) return;
+  if (!ED.anchors[k].has(ED.cur)) { edMsg(`На этом кадре нет твоей правки точки «${ED.labels[k]}».`); return; }
+  if (ED.anchors[k].size === 1) { edMsg(`Это единственная точка «${ED.labels[k]}» — её можно только передвинуть.`); return; }
+  ED.anchors[k].delete(ED.cur);
+  ED.todo.push([k, ED.cur]);
+  edSave();
+  edRunJob();
+}
+function edSave() {
+  try { localStorage.setItem(ED.forFile, JSON.stringify(ED.anchors.map(a => [...a].map(([f, p]) => [f, +p[0].toFixed(1), +p[1].toFixed(1)])))); } catch (e) { /* ок */ }
+}
+function edTogglePlay() {
+  if (ED.busy) return;
+  if (ED.todo.length) { edRunJob(); return; }
+  if (ED.playing) { ED.playing = false; edPanel(); return; }
+  if (ED.cur >= S.n - 1) ED.cur = 0;
+  ED.playing = true; edPanel();
+  const t0 = performance.now(), f0 = ED.cur, s0 = S.frames[f0].t;
+  const step = async () => {
+    if (!ED.playing) return;
+    const tt = s0 + (performance.now() - t0) / 1000;
+    let f = ED.cur;
+    while (f < S.n - 1 && S.frames[f + 1].t <= tt) f++;
+    if (f !== ED.cur) await edGoto(f);
+    if (f >= S.n - 1) { ED.playing = false; edPanel(); return; }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+function edFinish() {
+  if (ED.busy) return;
+  if (!edAllSet()) { edMsg("Ещё не поставлены: " + ED.labels.filter((_, k) => !ED.anchors[k].size).join(", ")); return; }
+  if (ED.todo.length) { ED.finishAfter = true; edRunJob(); return; }
+  analyzeAndShow().catch(err => { console.error(err); alertBox(err.message); });
+}
+
+// --- ведение точек по видео (в фоне, окно в это время ничего не принимает)
+let barCache = null;
+function edBar() {                     // гриф по кадрам (без пропусков), в пикселях кадра
+  if (barCache && barCache.src === S.trackRes) return barCache;
+  const tr = S.trackRes, fill = (arr) => {
+    const out = Array.from(arr, v => v * S.sc);
+    let last = NaN;
+    for (let i = 0; i < out.length; i++) { if (Number.isFinite(out[i])) last = out[i]; else out[i] = last; }
+    for (let i = out.length - 1; i >= 0; i--) { if (Number.isFinite(out[i])) last = out[i]; else out[i] = last; }
+    return out;
+  };
+  barCache = { src: tr, x: fill(tr.x), y: fill(tr.y), r: fill(tr.rSeries) };
+  return barCache;
+}
+function edOnPlate(f, p) {
+  const bar = edBar();
+  return Number.isFinite(bar.x[f]) && Math.hypot(p[0] - bar.x[f], p[1] - bar.y[f]) < 0.95 * bar.r[f];
+}
+function edUnderPlate(A, a, b) {
+  const ends = [a, b].filter(f => f != null);
+  return ends.length > 0 && ends.every(f => edOnPlate(f, A.get(f)));
+}
+function edSegments(k, around) {
+  const anc = [...ED.anchors[k].keys()].sort((a, b) => a - b);
+  if (!anc.length) return [];
+  const segs = [[null, anc[0]], ...anc.slice(0, -1).map((a, i) => [a, anc[i + 1]]), [anc[anc.length - 1], null]];
+  return segs.filter(([a, b]) => {
+    const lo = a == null ? 0 : a, hi = b == null ? S.n - 1 : b;
+    return around == null || (around >= lo && around <= hi);
+  });
+}
+async function edRunJob() {
+  if (ED.busy || !ED.todo.length) return;
+  const jobs = []; const seen = new Set();
+  for (const [k, f] of ED.todo) { const key = k + ":" + f; if (!seen.has(key)) { seen.add(key); jobs.push([k, f]); } }
+  ED.todo = [];
+  const full = new Set(jobs.filter(([, f]) => f == null).map(([k]) => k));
+  const plan = [];
+  for (const [k, f] of jobs) {
+    if (f != null && full.has(k)) continue;
+    const segs = edSegments(k, f);
+    const prev = plan.find(p => p.k === k);
+    if (prev) { for (const s of segs) if (!prev.segs.some(q => q[0] === s[0] && q[1] === s[1])) prev.segs.push(s); }
+    else plan.push({ k, segs });
+  }
+  const cost = (a, b) => ((b == null ? S.n - 1 : b) - (a == null ? 0 : a)) * (a != null && b != null ? 2 : 1);
+  const total = Math.max(1, plan.reduce((s, p) => s + p.segs.reduce((q, [a, b]) => q + cost(a, b), 0), 0));
+  let done = 0, lastYield = performance.now();
+  ED.busy = true; ED.playing = false; ED.drag = null; ED.scrub = false;
+  $("#edBusyText").textContent = "Веду по видео: " + plan.map(p => ED.labels[p.k]).join(", ");
+  $("#edBusyBar").style.width = "0%";
+  $("#edBusy").classList.remove("hidden");
+  edPanel();
+  const tick = () => {
+    done++;
+    if (performance.now() - lastYield > 40) {
+      lastYield = performance.now();
+      $("#edBusyBar").style.width = (100 * done / total).toFixed(0) + "%";
+      return new Promise(r => setTimeout(r, 0));
+    }
+    return null;
+  };
+  try {
+    const sc = S.sc;
+    for (const { k, segs } of plan) {
+      const A = ED.anchors[k];
+      for (const [a, b] of segs) {
+        // точка на диске блина (верх спины в приседе, кисть в жиме) не видна — её ведём вместе со штангой
+        if (edUnderPlate(A, a, b)) {
+          const bar = edBar();
+          const oa = a != null ? [A.get(a)[0] - bar.x[a], A.get(a)[1] - bar.y[a]] : null;
+          const ob = b != null ? [A.get(b)[0] - bar.x[b], A.get(b)[1] - bar.y[b]] : null;
+          const lo = a == null ? 0 : a, hi = b == null ? S.n - 1 : b;
+          for (let f = lo; f <= hi; f++) {
+            const w = a == null ? 0 : b == null ? 1 : (hi === lo ? 1 : 1 - (f - lo) / (hi - lo));
+            const o0 = oa || ob, o1 = ob || oa;
+            ED.track[f][k] = [bar.x[f] + w * o0[0] + (1 - w) * o1[0], bar.y[f] + w * o0[1] + (1 - w) * o1[1]];
+            if ((f & 31) === 0) { const t = tick(); if (t) await t; }
+          }
+          continue;
+        }
+        if (a == null) {
+          const path = await BP.lkPath(ED.cache, b, 0, [A.get(b)[0] / sc, A.get(b)[1] / sc], tick);
+          path.reverse().forEach((p, i) => { ED.track[i][k] = [p[0] * sc, p[1] * sc]; });
+        } else if (b == null) {
+          const path = await BP.lkPath(ED.cache, a, S.n - 1, [A.get(a)[0] / sc, A.get(a)[1] / sc], tick);
+          path.forEach((p, i) => { ED.track[a + i][k] = [p[0] * sc, p[1] * sc]; });
+        } else {
+          const fw = await BP.lkPath(ED.cache, a, b, [A.get(a)[0] / sc, A.get(a)[1] / sc], tick);
+          const bw = (await BP.lkPath(ED.cache, b, a, [A.get(b)[0] / sc, A.get(b)[1] / sc], tick)).reverse();
+          const L = b - a;
+          for (let i = 0; i <= L; i++) {
+            const w = L ? 1 - i / L : 1;
+            ED.track[a + i][k] = [(w * fw[i][0] + (1 - w) * bw[i][0]) * sc, (w * fw[i][1] + (1 - w) * bw[i][1]) * sc];
+          }
+        }
+      }
+      for (const [f, p] of A) ED.track[f][k] = [p[0], p[1]];
+    }
+    edMsg("");
+  } catch (err) {
+    console.error(err);
+    edMsg("Ошибка при ведении точки: " + err.message);
+    ED.finishAfter = false;
+  } finally {
+    ED.busy = false;
+    $("#edBusy").classList.add("hidden");
+  }
+  edDraw(); edPanel(); edDrawTl();
+  if (ED.todo.length) return edRunJob();
+  if (ED.finishAfter) { ED.finishAfter = false; edFinish(); }
+}
+
+// ------------------------------------------------------------ анализ и результат
+async function analyzeAndShow() {
+  show("s-load");
+  $("#loadTitle").textContent = "Считаю…"; $("#loadNote").textContent = ""; $("#loadBar").style.width = "100%";
+  await sleep0();
+  computeResult();
+  show("s-result");
+  await renderResult();
+  startVideoRender();
+}
+function computeResult() {
+  const tr = S.trackRes, sc = S.sc, c = S.cam;
+  const rect = c.mode === "off" ? null : BP.cameraRectifier(S.W, S.H, c.pitch, c.yaw, c.roll, focal());
+  const edges = tr.ellipses.filter((_, k) => k % Math.max(1, Math.floor(tr.ellipses.length / 40)) === 0)
+    .map(e => ({ px: e.edges.px.map(v => v * sc), py: e.edges.py.map(v => v * sc) }));
+  const joints = S.anglesMode === "manual" && ED.track ? { names: ED.names, track: ED.track } : null;
+  S.res = BP.analyze({
+    exercise: S.exercise, t: S.frames.map(f => f.t),
+    bar: { x: Array.from(tr.x, v => v * sc), y: Array.from(tr.y, v => v * sc) },
+    plateR: tr.r * sc, plateEdges: edges, plateMM: S.plateMM, joints, rect,
+  });
+  S.summary = BP.summary(S.res, { name: S.file.name, plateMM: S.plateMM, cameraText: camText() });
+}
+async function renderResult() {
+  $("#sumText").textContent = S.summary;
+  $("#camInfo").textContent = "Камера: " + camText() + ".";
+  const est = S.camAuto.est;
+  if (est && S.cam.mode === "auto" && est.alt && Math.hypot(est.alt.pitch - S.cam.pitch, est.alt.yaw - S.cam.yaw) > 8)
+    $("#camInfo").textContent += ` Если камера на самом деле стояла иначе, выбери ниже, как она стояла.`;
+  $("#camWhere2").value = S.camWhere;
+  $("#camPitch").value = S.cam.pitch.toFixed(1); $("#camYaw").value = S.cam.yaw.toFixed(1); $("#camRoll").value = S.cam.roll.toFixed(1);
+  const cv = drawReport(S.res);
+  S.reportBlob = await new Promise(r => cv.toBlob(r, "image/png"));
+  if (S.reportUrl) URL.revokeObjectURL(S.reportUrl);
+  S.reportUrl = URL.createObjectURL(S.reportBlob);
+  $("#repImg").src = S.reportUrl;
+}
+$("#dlPng").onclick = () => S.reportBlob && saveFile(baseName() + "_отчёт.png", S.reportBlob);
+$("#dlCsv").onclick = () => S.res && saveFile(baseName() + "_данные.csv", new Blob([BP.csv(S.res)], { type: "text/csv" }));
+$("#dlVid").onclick = () => S.videoBlob && saveFile(baseName() + "_разметка." + S.videoExt, S.videoBlob);
+$("#backPoints").onclick = () => {
+  stopVideoRender();
+  if (S.anglesMode !== "manual") { S.anglesMode = "manual"; }
+  pointsScreen();
+};
+function readCamInputs() {
+  return { pitch: parseFloat($("#camPitch").value) || 0, yaw: parseFloat($("#camYaw").value) || 0, roll: parseFloat($("#camRoll").value) || 0 };
+}
+async function recalc() { stopVideoRender(); computeResult(); await renderResult(); startVideoRender(); }
+$("#camApply").onclick = () => { S.camManual = readCamInputs(); S.cam = Object.assign({ mode: "manual" }, S.camManual); recalc(); };
+$("#camAuto").onclick = () => { S.camManual = null; estimateCamera(); S.cam = Object.assign({}, S.camAuto, { mode: "auto" }); recalc(); };
+$("#camWhere2").onchange = () => {
+  S.camWhere = $("#camWhere2").value; $("#camWhere").value = S.camWhere;
+  S.camManual = null; estimateCamera(); S.cam = Object.assign({}, S.camAuto, { mode: "auto" }); recalc();
+};
+$("#camOff").onclick = () => { S.camManual = { pitch: 0, yaw: 0, roll: 0 }; S.cam = { pitch: 0, yaw: 0, roll: 0, mode: "off" }; recalc(); };
+$("#hCalc").onclick = () => {
+  const dh = (parseFloat($("#hDiff").value) || 0) / 100, d = parseFloat($("#hDist").value) || 0;
+  if (d > 0) $("#camPitch").value = (Math.atan2(dh, d) * 180 / Math.PI).toFixed(1);
+};
+
+// ------------------------------------------------------------ картинка-отчёт
+function niceStep(range, n) {
+  const raw = range / Math.max(1, n), p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p;
+  return (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p;
+}
+function chart(c, x, y, w, h, o) {
+  // o: {xr:[a,b], yr:[a,b], xlabel, ylabel, title, equal}
+  let [xa, xb] = o.xr, [ya, yb] = o.yr;
+  if (o.equal) {
+    const sx = (xb - xa) / w, sy = (yb - ya) / h, s = Math.max(sx, sy);
+    const cx = (xa + xb) / 2, cy = (ya + yb) / 2;
+    xa = cx - s * w / 2; xb = cx + s * w / 2; ya = cy - s * h / 2; yb = cy + s * h / 2;
+  }
+  const X = v => x + (v - xa) / (xb - xa) * w, Y = v => y + h - (v - ya) / (yb - ya) * h;
+  c.save();
+  c.fillStyle = "#fff"; c.fillRect(x, y, w, h);
+  c.strokeStyle = "#e3e6ea"; c.lineWidth = 1; c.fillStyle = "#667"; c.font = "13px system-ui,sans-serif";
+  const sx = niceStep(xb - xa, w / 90), sy = niceStep(yb - ya, h / 50);
+  c.textAlign = "center"; c.textBaseline = "top";
+  for (let v = Math.ceil(xa / sx) * sx; v <= xb + 1e-9; v += sx) { c.beginPath(); c.moveTo(X(v), y); c.lineTo(X(v), y + h); c.stroke(); c.fillText(+v.toFixed(3) + "", X(v), y + h + 4); }
+  c.textAlign = "right"; c.textBaseline = "middle";
+  for (let v = Math.ceil(ya / sy) * sy; v <= yb + 1e-9; v += sy) { c.beginPath(); c.moveTo(x, Y(v)); c.lineTo(x + w, Y(v)); c.stroke(); c.fillText(+v.toFixed(3) + "", x - 6, Y(v)); }
+  c.strokeStyle = "#b8bec7"; c.strokeRect(x, y, w, h);
+  c.fillStyle = "#222"; c.font = "600 15px system-ui,sans-serif"; c.textAlign = "left"; c.textBaseline = "bottom";
+  if (o.title) c.fillText(o.title, x, y - 8);
+  c.font = "13px system-ui,sans-serif"; c.fillStyle = "#555";
+  if (o.xlabel) { c.textAlign = "center"; c.textBaseline = "top"; c.fillText(o.xlabel, x + w / 2, y + h + 22); }
+  if (o.ylabel) { c.save(); c.translate(x - 46, y + h / 2); c.rotate(-Math.PI / 2); c.textAlign = "center"; c.textBaseline = "bottom"; c.fillText(o.ylabel, 0, 0); c.restore(); }
+  c.restore();
+  return { X, Y, clip: () => { c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip(); } };
+}
+const PH_COL = { up: "#2f9e52", down: "#ec8a2a", hold: "#9aa3b2" };
+function range(arr, pad) {
+  let a = Infinity, b = -Infinity;
+  for (const v of arr) if (Number.isFinite(v)) { a = Math.min(a, v); b = Math.max(b, v); }
+  if (!Number.isFinite(a)) return [0, 1];
+  if (b - a < 1e-6) { a -= 1; b += 1; }
+  return [a - pad, b + pad];
+}
+function drawReport(res) {
+  const W = 1600, H = 1060, cv = document.createElement("canvas");
+  cv.width = W; cv.height = H;
+  const c = cv.getContext("2d");
+  c.fillStyle = "#f6f7f9"; c.fillRect(0, 0, W, H);
+  c.fillStyle = "#111"; c.font = "700 26px system-ui,sans-serif"; c.textBaseline = "top";
+  c.fillText(`${BP.EXERCISES[res.exercise]} — ${S.file.name}`, 40, 22);
+  c.font = "14px system-ui,sans-serif"; c.fillStyle = "#666";
+  c.fillText(`Камера: ${camText()}  ·  блин ${S.plateMM} мм  ·  ${S.fps.toFixed(0)} кадр/с`, 40, 56);
+
+  // траектория
+  const xs = Array.from(res.xm, v => v * 100), ys = Array.from(res.ym, v => v * 100);
+  const g1 = chart(c, 100, 120, 380, 440, { xr: range(xs, 6), yr: range(ys, 5), equal: true, title: "Траектория грифа", xlabel: "по горизонтали, см", ylabel: "высота, см" });
+  g1.clip();
+  c.lineWidth = 3; c.lineCap = "round";
+  for (let i = 1; i < res.n; i++) {
+    if (![xs[i], ys[i], xs[i - 1], ys[i - 1]].every(Number.isFinite)) continue;
+    c.strokeStyle = PH_COL[res.phase[i]]; c.beginPath(); c.moveTo(g1.X(xs[i - 1]), g1.Y(ys[i - 1])); c.lineTo(g1.X(xs[i]), g1.Y(ys[i])); c.stroke();
+  }
+  c.restore();
+  c.font = "13px system-ui,sans-serif";
+  [["подъём", PH_COL.up], ["опускание", PH_COL.down]].forEach(([t, col], i) => { c.fillStyle = col; c.fillRect(300 + i * 95, 103, 14, 4); c.fillStyle = "#333"; c.textBaseline = "middle"; c.textAlign = "left"; c.fillText(t, 318 + i * 95, 105); });
+
+  // скорость
+  const t = res.t, vy = res.vy;
+  const g2 = chart(c, 600, 120, 960, 400, { xr: [0, t[res.n - 1] || 1], yr: (() => { const r = range(Array.from(vy), 0.1); r[1] += 0.15 * (r[1] - r[0]); return r; })(), title: "Скорость штанги по вертикали (зелёным — подъёмы, подпись — средняя скорость повтора)", xlabel: "время, с", ylabel: "м/с" });
+  g2.clip();
+  for (const r of res.reps) { c.fillStyle = "rgba(47,158,82,.14)"; c.fillRect(g2.X(t[r.start]), 0, g2.X(t[r.end]) - g2.X(t[r.start]), 2000); }
+  c.strokeStyle = "#aab"; c.lineWidth = 1; c.beginPath(); c.moveTo(g2.X(0), g2.Y(0)); c.lineTo(g2.X(t[res.n - 1]), g2.Y(0)); c.stroke();
+  c.strokeStyle = "#2b5fab"; c.lineWidth = 2.2; c.beginPath();
+  for (let i = 0; i < res.n; i++) (i ? c.lineTo(g2.X(t[i]), g2.Y(vy[i])) : c.moveTo(g2.X(t[i]), g2.Y(vy[i])));
+  c.stroke();
+  c.fillStyle = "#1b3d6e"; c.font = "600 14px system-ui,sans-serif"; c.textAlign = "center"; c.textBaseline = "bottom";
+  res.reps.forEach((r, k) => c.fillText(`${k + 1}: ${r.mcv.toFixed(2)}`, g2.X((t[r.start] + t[r.end]) / 2), Math.max(g2.Y(r.peak) - 4, 140)));
+  c.restore();
+
+  // углы
+  const names = Object.keys(res.angles);
+  const AC = ["#c0392b", "#8e44ad", "#16a085"];
+  if (names.length) {
+    const all = []; names.forEach(a => all.push(...res.angles[a]));
+    const g3 = chart(c, 100, 650, 900, 330, { xr: [0, t[res.n - 1] || 1], yr: range(all, 8), title: "Углы в суставах", xlabel: "время, с", ylabel: "градусы" });
+    g3.clip();
+    for (const r of res.reps) { c.fillStyle = "rgba(47,158,82,.08)"; c.fillRect(g3.X(t[r.start]), 0, g3.X(t[r.end]) - g3.X(t[r.start]), 2000); }
+    names.forEach((a, j) => {
+      c.strokeStyle = AC[j]; c.lineWidth = 2; c.beginPath(); let pen = false;
+      for (let i = 0; i < res.n; i++) { const v = res.angles[a][i]; if (!Number.isFinite(v)) { pen = false; continue; } pen ? c.lineTo(g3.X(t[i]), g3.Y(v)) : c.moveTo(g3.X(t[i]), g3.Y(v)); pen = true; }
+      c.stroke();
+    });
+    c.restore();
+    c.font = "13px system-ui,sans-serif"; c.textAlign = "left"; c.textBaseline = "middle";
+    let lx = 260;
+    names.forEach((a, j) => { c.fillStyle = AC[j]; c.fillRect(lx, 633, 16, 4); c.fillStyle = "#333"; const tx = BP.ANGLE_HINT[a]; c.fillText(tx, lx + 22, 635); lx += 22 + c.measureText(tx).width + 22; });
+  } else {
+    c.fillStyle = "#777"; c.font = "15px system-ui,sans-serif"; c.textAlign = "left"; c.fillText("Углы не считались (точки суставов не ставились).", 100, 700);
+  }
+
+  // таблица повторов
+  const tx = 1060, ty = 650;
+  c.fillStyle = "#222"; c.font = "600 15px system-ui,sans-serif"; c.textAlign = "left"; c.textBaseline = "bottom";
+  c.fillText("Повторы", tx, ty - 8);
+  const angCols = names.filter(a => a !== "Корпус");
+  const pos = res.exercise === "deadlift" ? "старт" : "низ";
+  const head = ["№", "ср. м/с", "пик м/с", "ход см", "подъём с", ...angCols.map(a => `${a} ${pos}`)];
+  const colW = (W - 40 - tx) / head.length;
+  c.fillStyle = "#e9edf2"; c.fillRect(tx, ty, W - 40 - tx, 30);
+  c.fillStyle = "#333"; c.font = "600 13px system-ui,sans-serif"; c.textAlign = "center"; c.textBaseline = "middle";
+  head.forEach((hd, i) => c.fillText(hd, tx + colW * (i + 0.5), ty + 15));
+  c.font = "14px system-ui,sans-serif";
+  res.reps.slice(0, 9).forEach((r, k) => {
+    const yy = ty + 30 + k * 28;
+    c.fillStyle = k % 2 ? "#fff" : "#f3f5f8"; c.fillRect(tx, yy, W - 40 - tx, 28);
+    c.fillStyle = "#222";
+    const row = [k + 1, r.mcv.toFixed(2), r.peak.toFixed(2), (r.rom * 100).toFixed(0), r.tUp.toFixed(2), ...angCols.map(a => fmtDeg(r.anglesBottom[a]))];
+    row.forEach((v, i) => c.fillText(String(v), tx + colW * (i + 0.5), yy + 14));
+  });
+  let yy = ty + 30 + Math.min(9, res.reps.length) * 28 + 26;
+  c.textAlign = "left"; c.font = "15px system-ui,sans-serif"; c.fillStyle = "#222";
+  if (!res.reps.length) { c.fillText("Повторы не найдены.", tx, yy); yy += 24; }
+  if (res.reps.length >= 2) {
+    const best = Math.max(...res.reps.map(r => r.mcv)), last = res.reps[res.reps.length - 1].mcv;
+    c.fillText(`Потеря скорости: ${(100 * (best - last) / best).toFixed(0)}%`, tx, yy); yy += 24;
+  }
+  let mn = Infinity, mx = -Infinity; for (const v of res.xm) if (Number.isFinite(v)) { mn = Math.min(mn, v); mx = Math.max(mx, v); }
+  if (Number.isFinite(mn)) { c.fillText(`Гриф гуляет по горизонтали: ${((mx - mn) * 100).toFixed(1)} см`, tx, yy); yy += 24; }
+  if (res.exercise === "squat") res.reps.forEach((r, k) => {
+    if (r.depthCm == null || yy > H - 20) return;
+    c.fillText(`Повтор ${k + 1}: таз ${r.depthCm > 0 ? "ниже" : "выше"} колена на ≈${Math.abs(r.depthCm).toFixed(0)} см`, tx, yy); yy += 22;
+  });
+  return cv;
+}
+
+// ------------------------------------------------------------ видео с разметкой
+let renderToken = 0;
+function stopVideoRender() { renderToken++; }
+function startVideoRender() {
+  const my = ++renderToken;
+  S.videoBlob = null;
+  $("#dlVid").disabled = true; $("#dlVid").textContent = "Готовлю видео… 0%";
+  $("#vidProgWrap").classList.remove("hidden"); $("#vidProg").style.width = "0%";
+  $("#outVideo").classList.add("hidden");
+  renderVideo(my, p => {
+    if (my !== renderToken) return;
+    $("#vidProg").style.width = (p * 100).toFixed(0) + "%";
+    $("#dlVid").textContent = `Готовлю видео… ${(p * 100).toFixed(0)}%`;
+  }).then(res => {
+    if (!res || my !== renderToken) return;
+    S.videoBlob = res.blob; S.videoExt = res.ext;
+    $("#dlVid").disabled = false; $("#dlVid").textContent = `Видео с траекторией и точками (${res.ext.toUpperCase()}, ${(res.blob.size / 1048576).toFixed(1)} МБ)`;
+    $("#vidProgWrap").classList.add("hidden");
+    if (S.videoUrl) URL.revokeObjectURL(S.videoUrl);
+    S.videoUrl = URL.createObjectURL(res.blob);
+    $("#outVideo").src = S.videoUrl; $("#outVideo").classList.remove("hidden");
+  }).catch(err => {
+    console.error(err);
+    if (my !== renderToken) return;
+    $("#dlVid").textContent = "Видео не получилось: " + err.message;
+    $("#vidProgWrap").classList.add("hidden");
+  });
+}
+
+async function pickEncoder(W, H, fps) {
+  if (!window.VideoEncoder || !window.Mp4Muxer) return null;
+  const br = Math.round(Math.min(12e6, W * H * fps * 0.12));
+  const cands = [
+    { codec: "avc1.640028", mux: "avc" }, { codec: "avc1.4d0028", mux: "avc" }, { codec: "avc1.42E028", mux: "avc" },
+    { codec: "avc1.640033", mux: "avc" }, { codec: "vp09.00.40.08", mux: "vp9" },
+  ];
+  for (const c of cands) {
+    const cfg = { codec: c.codec, width: W, height: H, bitrate: br, framerate: fps };
+    if (c.mux === "avc") cfg.avc = { format: "avc" };
+    try { const s = await VideoEncoder.isConfigSupported(cfg); if (s && s.supported) return { cfg, mux: c.mux }; } catch (e) { /* дальше */ }
+  }
+  return null;
+}
+
+async function renderVideo(token, prog) {
+  const res = S.res, W = S.W, H = S.H, n = res.n;
+  const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+  const c = cv.getContext("2d");
+  const trail = document.createElement("canvas"); trail.width = W; trail.height = H;
+  const tc = trail.getContext("2d");
+  const fps = Math.max(10, Math.min(120, Math.round(S.fps)));
+  const enc = await pickEncoder(W, H, fps);
+  let encoder = null, muxer = null, recorder = null, chunks = [], stream = null, track = null;
+  if (enc) {
+    muxer = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: enc.mux, width: W, height: H, frameRate: fps }, fastStart: "in-memory", firstTimestampBehavior: "offset" });
+    let encErr = null;
+    encoder = new VideoEncoder({ output: (ch, meta) => muxer.addVideoChunk(ch, meta), error: e => { encErr = e; } });
+    encoder.configure(enc.cfg);
+    renderVideo.err = () => encErr;
+  } else if (window.MediaRecorder && cv.captureStream) {
+    stream = cv.captureStream(0); track = stream.getVideoTracks()[0];
+    const types = ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm"];
+    const type = types.find(t => MediaRecorder.isTypeSupported(t)) || "";
+    recorder = new MediaRecorder(stream, type ? { mimeType: type, videoBitsPerSecond: 8e6 } : {});
+    recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
+    recorder.start();
+  } else throw new Error("браузер не умеет записывать видео");
+
+  const lw = Math.max(2, Math.round(H / 240));
+  const fsz = Math.max(15, Math.round(H * 0.03));
+  const title = BP.EXERCISES[res.exercise].toUpperCase();
+  const t0wall = performance.now();
+  const drawOverlay = (i) => {
+    // траектория
+    if (i > 0) {
+      const a = [res.barPx.x[i - 1], res.barPx.y[i - 1]], b = [res.barPx.x[i], res.barPx.y[i]];
+      if (a.concat(b).every(Number.isFinite)) {
+        tc.strokeStyle = res.phase[i] === "up" ? "#5adc5a" : res.phase[i] === "down" ? "#ff9628" : "#c8c878";
+        tc.lineWidth = lw; tc.lineCap = "round"; tc.beginPath(); tc.moveTo(a[0], a[1]); tc.lineTo(b[0], b[1]); tc.stroke();
+      }
+    }
+    c.drawImage(trail, 0, 0);
+    // скелет
+    if (res.jointsRaw && ED.names) {
+      const P = ED.names.map(nm => [res.jointsRaw[nm].x[i], res.jointsRaw[nm].y[i]]);
+      c.strokeStyle = "#fff"; c.lineWidth = Math.max(2, lw - 1);
+      for (const [a, b] of ED.bones) if (P[a].concat(P[b]).every(Number.isFinite)) { c.beginPath(); c.moveTo(...P[a]); c.lineTo(...P[b]); c.stroke(); }
+      P.forEach((p, k) => { if (!p.every(Number.isFinite)) return; c.fillStyle = COLORS[k]; c.beginPath(); c.arc(p[0], p[1], lw + 3, 0, 7); c.fill(); });
+      c.font = `700 ${fsz}px system-ui,sans-serif`; c.textBaseline = "bottom"; c.textAlign = "left"; c.lineWidth = Math.max(3, fsz / 6); c.strokeStyle = "#000"; c.fillStyle = "#ffe650";
+      for (const [a, arr] of Object.entries(res.angles)) {
+        const at = BP.ANGLE_AT[a]; if (!at || !Number.isFinite(arr[i])) continue;
+        const k = ED.names.indexOf(at); const p = P[k]; if (!p || !p.every(Number.isFinite)) continue;
+        const txt = arr[i].toFixed(0) + "°"; c.strokeText(txt, p[0] + fsz * 0.6, p[1] - fsz * 0.4); c.fillText(txt, p[0] + fsz * 0.6, p[1] - fsz * 0.4);
+      }
+    }
+    // гриф
+    const bx = res.barPx.x[i], by = res.barPx.y[i];
+    if (Number.isFinite(bx) && Number.isFinite(by)) {
+      c.strokeStyle = "rgba(255,255,255,.8)"; c.lineWidth = 1.5; c.beginPath(); c.arc(bx, by, (S.trackRes.rSeries[i] || S.trackRes.r) * S.sc, 0, 7); c.stroke();
+      c.fillStyle = "#000"; c.beginPath(); c.arc(bx, by, lw * 3, 0, 7); c.fill(); c.fillStyle = "#fff"; c.beginPath(); c.arc(bx, by, lw * 2, 0, 7); c.fill();
+    }
+    // плашка
+    const v = res.vy[i], k = res.repNo[i];
+    const lines = [[title, "#fff", true], [k ? `Повтор: ${k} из ${res.reps.length}` : `Повторов: ${res.reps.length}`, "#ddd", false]];
+    const arrow = v > BP.PHASE_V ? "↑" : v < -BP.PHASE_V ? "↓" : "";
+    lines.push([`Скорость: ${(Math.abs(v) > BP.PHASE_V ? Math.abs(v) : 0).toFixed(2)} м/с ${arrow}`, v > BP.PHASE_V ? "#8cff8c" : v < -BP.PHASE_V ? "#ffbe78" : "#e6e6e6", true]);
+    const done = res.reps.filter(r => r.end <= i);
+    if (done.length) lines.push([`Ср. скорость повторов: ${done.slice(-6).map(r => r.mcv.toFixed(2)).join(" · ")}`, "#ddd", false]);
+    for (const [a, arr] of Object.entries(res.angles)) if (Number.isFinite(arr[i])) lines.push([`${a}: ${arr[i].toFixed(0)}°`, "#ffe650", false]);
+    panel(c, lines, fsz);
+  };
+  const panel = (c2, lines, size) => {
+    const pad = size * 0.6, lh = size * 1.35;
+    let w = 0;
+    for (const [tx, , b] of lines) { c2.font = `${b ? 700 : 400} ${size}px system-ui,sans-serif`; w = Math.max(w, c2.measureText(tx).width); }
+    c2.fillStyle = "rgba(0,0,0,.55)"; c2.fillRect(12, 12, w + 2 * pad, lh * lines.length + 2 * pad - (lh - size * 1.1));
+    c2.textBaseline = "top"; c2.textAlign = "left";
+    lines.forEach(([tx, col, b], j) => { c2.font = `${b ? 700 : 400} ${size}px system-ui,sans-serif`; c2.fillStyle = col; c2.fillText(tx, 12 + pad, 12 + pad + j * lh); });
+  };
+
+  let lastClean = null;
+  const keyEvery = Math.max(1, Math.round(fps * 2));
+  for (let i = 0; i < n; i++) {
+    if (token !== renderToken) { try { encoder && encoder.close(); recorder && recorder.stop(); } catch (e) {} return null; }
+    const bmp = await frameBitmap(i);
+    c.drawImage(bmp, 0, 0, W, H);
+    if (i === n - 1) { lastClean = document.createElement("canvas"); lastClean.width = W; lastClean.height = H; }
+    drawOverlay(i);
+    if (lastClean) { lastClean.getContext("2d").drawImage(bmp, 0, 0, W, H); lastClean.getContext("2d").drawImage(trail, 0, 0); }
+    const ts = Math.round(S.frames[i].t * 1e6);
+    if (encoder) {
+      while (encoder.encodeQueueSize > 8) await new Promise(r => setTimeout(r, 2));
+      const vf = new VideoFrame(cv, { timestamp: ts });
+      encoder.encode(vf, { keyFrame: i % keyEvery === 0 });
+      vf.close();
+      if (renderVideo.err && renderVideo.err()) throw renderVideo.err();
+    } else {
+      track.requestFrame();
+      const due = t0wall + S.frames[i].t * 1000;                 // MediaRecorder пишет в реальном времени
+      const wait = due - performance.now();
+      if (wait > 0) await new Promise(r => setTimeout(r, wait));
+    }
+    if (i % 5 === 0) { prog(i / n); await sleep0(); }
+  }
+  // итоговая заставка на 2 секунды
+  const fin = lastClean || cv;
+  c.drawImage(fin, 0, 0);
+  const sl = [[`ИТОГ: ${res.reps.length} повт.`, "#fff", true]];
+  res.reps.forEach((r, k) => {
+    const ang = Object.entries(r.anglesBottom).filter(([a]) => a !== "Корпус").map(([a, v]) => `${a} ${v.toFixed(0)}°`).join(", ");
+    sl.push([`${k + 1}) ${r.mcv.toFixed(2)} м/с, пик ${r.peak.toFixed(2)}, ${(r.rom * 100).toFixed(0)} см${ang ? "  " + ang : ""}`, "#dcffdc", false]);
+  });
+  panel(c, sl, fsz);
+  const tEnd = S.frames[n - 1].t;
+  const tailN = fps * 2;
+  for (let j = 1; j <= tailN; j++) {
+    const ts = Math.round((tEnd + j / fps) * 1e6);
+    if (encoder) { const vf = new VideoFrame(cv, { timestamp: ts }); encoder.encode(vf, { keyFrame: j === 1 }); vf.close(); }
+    else { track.requestFrame(); await new Promise(r => setTimeout(r, 1000 / fps)); }
+  }
+  prog(1);
+  if (encoder) {
+    await encoder.flush(); encoder.close(); muxer.finalize();
+    return { blob: new Blob([muxer.target.buffer], { type: "video/mp4" }), ext: "mp4" };
+  }
+  await new Promise(r => { recorder.onstop = r; recorder.stop(); });
+  const type = recorder.mimeType || "video/webm";
+  return { blob: new Blob(chunks, { type }), ext: type.includes("mp4") ? "mp4" : "webm" };
+}
+
+window.addEventListener("resize", () => { /* Stage сам следит за размером */ });
+dlReady.then(() => {});
+})();
+
+</script>
+</body>
+</html>
