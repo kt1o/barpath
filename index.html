@@ -152,8 +152,7 @@ pre{white-space:pre-wrap;font:13px/1.5 ui-monospace,Consolas,monospace;margin:0;
       <div class="mut small" id="plateInfo"></div>
       <button class="ok" id="plateYes">Да, это блин</button>
       <button id="plateNext">Другой круг</button>
-      <button id="plateManual">Обвести блин вручную</button>
-      <div class="note small hidden" id="plateManualNote">Нажми в центр блина и, не отпуская, тяни до его края.</div>
+      <div class="note small" id="plateHint">Круг должен лечь ровно на <b>внешний край</b> блина штанги. Если не так — просто <b>нажми на блин</b>, программа сама найдёт край. Или обведи: нажми в центр и тяни до края.</div>
       <hr style="border:0;border-top:1px solid var(--line);width:100%">
       <h3>Завал горизонта (по желанию)</h3>
       <div class="mut small">Если телефон стоял криво, отметь что-то отвесное: стойку, косяк двери, угол стены. Нажми на верх и на низ этой линии.</div>
@@ -2405,29 +2404,83 @@ function boxBlur(src, w, h, R) {               // через интеграль�
   return out;
 }
 
-/** Насколько по окружности край одного знака: 1 — идеальный круг (тёмный на светлом или наоборот), ~0 — шум. */
-function signedCircleScore(g, w, h, cx, cy, r, thr, K = 90) {
-  let s = 0, cnt = 0;
-  for (let k = 0; k < K; k++) {
-    const c = Math.cos(2 * Math.PI * k / K), sn = Math.sin(2 * Math.PI * k / K);
-    let best = 0;
-    for (let dr = -1.5; dr <= 1.5; dr += 0.75) {
-      const rr = r + dr;
-      const x1 = cx + c * (rr + 1), y1 = cy + sn * (rr + 1), x0 = cx + c * (rr - 1), y0 = cy + sn * (rr - 1);
-      if (x0 < 0 || y0 < 0 || x1 < 0 || y1 < 0 || x0 > w - 1 || x1 > w - 1 || y0 > h - 1 || y1 > h - 1) continue;
-      const d = 0.5 * (bil(g, w, h, x1, y1) - bil(g, w, h, x0, y0));
-      if (Math.abs(d) > Math.abs(best)) best = d;
+/** Насколько похоже на край круга: на каждой короткой дуге край одного знака (по разным дугам знак может
+    меняться — блин бывает темнее потолка, но светлее футболки). 1 — чёткий круг, ~0.3 — шум.
+    Считается по видимой части; если в кадре меньше 40% окружности — 0. */
+function signedCircleScore(g, w, h, cx, cy, r, thr, K = 96) {
+  const ARC = 8;
+  let tot = 0, vis = 0;
+  for (let a0 = 0; a0 < K; a0 += ARC) {
+    let s = 0, cnt = 0;
+    for (let k = a0; k < a0 + ARC; k++) {
+      const c = Math.cos(2 * Math.PI * k / K), sn = Math.sin(2 * Math.PI * k / K);
+      let best = 0, ok = false;
+      for (let dr = -1.5; dr <= 1.5; dr += 0.75) {
+        const rr = r + dr;
+        const x1 = cx + c * (rr + 1), y1 = cy + sn * (rr + 1), x0 = cx + c * (rr - 1), y0 = cy + sn * (rr - 1);
+        if (x0 < 0 || y0 < 0 || x1 < 0 || y1 < 0 || x0 > w - 1 || x1 > w - 1 || y0 > h - 1 || y1 > h - 1) continue;
+        ok = true;
+        const d = 0.5 * (bil(g, w, h, x1, y1) - bil(g, w, h, x0, y0));
+        if (Math.abs(d) > Math.abs(best)) best = d;
+      }
+      if (!ok) continue;
+      cnt++;
+      s += Math.sign(best) * Math.min(1, Math.abs(best) / thr);
     }
-    cnt++;
-    s += Math.sign(best) * Math.min(1, Math.abs(best) / thr);
+    if (cnt >= ARC / 2) { tot += Math.abs(s); vis += cnt; }
   }
-  return cnt > K * 0.5 ? Math.abs(s) / K : 0;
+  if (vis < 0.4 * K) return 0;
+  return (tot / vis) * Math.sqrt(vis / K);
 }
 BP.signedCircleScore = signedCircleScore;
 
 // ---------------------------------------------------------------- поиск блина на кадре
 /** Возвращает до 6 кандидатов {cx,cy,r,score}, лучший первым. gray — Uint8 */
+function downsample2(src, w, h) {
+  const nw = w >> 1, nh = h >> 1, out = new Uint8Array(nw * nh);
+  for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) {
+    const i = 2 * y * w + 2 * x;
+    out[y * nw + x] = (src[i] + src[i + 1] + src[i + w] + src[i + w + 1] + 2) >> 2;
+  }
+  return { g: out, w: nw, h: nh };
+}
+
+/** Поиск блина на нескольких масштабах: крупный блин лучше находится на уменьшенном кадре. */
 BP.findPlates = function (gray, w, h) {
+  const all = [];
+  let cur = { g: gray, w, h }, sc = 1;
+  const gFull = blur5(gray, w, h);
+  const { gx, gy } = sobel(gFull, w, h);
+  const mags = []; for (let i = 0; i < gx.length; i += 7) mags.push(Math.hypot(gx[i], gy[i]));
+  mags.sort((a, b) => a - b);
+  const thr = Math.max(4, mags[Math.floor(mags.length * 0.9)]);
+  const m = Math.min(w, h);
+  for (let level = 0; level < 3; level++) {
+    if (Math.min(cur.w, cur.h) < 80) break;
+    for (const c of findPlatesAt(cur.g, cur.w, cur.h)) {
+      // уточняем и оцениваем на полном кадре
+      let cx = c.cx * sc, cy = c.cy * sc, r = c.r * sc;
+      const ref = refineCircle(gFull, w, h, cx, cy, r, 0.85, 1.15);
+      if (ref && Math.hypot(ref.cx - cx, ref.cy - cy) < 0.2 * r && Math.abs(ref.r - r) < 0.15 * r) { cx = ref.cx; cy = ref.cy; r = ref.r; }
+      const fs = signedCircleScore(gFull, w, h, cx, cy, r, thr);
+      if (fs < 0.4) continue;
+      all.push({ cx, cy, r, score: fs * Math.pow(r / m, 0.3) });
+    }
+    cur = downsample2(cur.g, cur.w, cur.h); sc *= 2;
+  }
+  // концентрические круги — один блин: оставляем самый большой чёткий (обод), а не втулку
+  all.sort((a, b) => b.r - a.r);
+  const groups = [];
+  for (const c of all) {
+    const g = groups.find(u => Math.hypot(u.cx - c.cx, u.cy - c.cy) < 0.3 * Math.max(u.r, c.r) || (c.r < 0.8 * u.r && Math.hypot(u.cx - c.cx, u.cy - c.cy) < 0.35 * u.r));
+    if (!g) groups.push(c);
+    else if (Math.abs(g.r - c.r) < 0.15 * g.r && c.score > g.score) Object.assign(g, c);
+  }
+  groups.sort((a, b) => b.score - a.score);
+  return groups.slice(0, 8);
+};
+
+function findPlatesAt(gray, w, h) {
   const g = blur5(gray, w, h);
   const { gx, gy } = sobel(g, w, h);
   const m = Math.min(w, h);
@@ -2475,26 +2528,87 @@ BP.findPlates = function (gray, w, h) {
         if ((x - px) ** 2 + (y - py) ** 2 <= R * R) used[y * w + x] = 1;
   }
   const out = [];
+  BP.findPlates.debug = { peaks: peaks.slice(), rmin, rmax, accb, acc, nEdges: ex.length, thr };
   for (const [pcx, pcy] of peaks) {
     // радиус: край одного знака по всей окружности (блин темнее/светлее фона)
     const sc = [];
     let best = 0;
     for (let r = rmin; r <= rmax; r++) { const v = signedCircleScore(g, w, h, pcx, pcy, r, thr); sc.push(v); best = Math.max(best, v); }
     if (best < 0.35) continue;
-    let br = 0;
-    for (let k = sc.length - 1; k >= 0; k--) if (sc[k] >= 0.75 * best && (k === 0 || sc[k] >= sc[k - 1]) && (k === sc.length - 1 || sc[k] >= sc[k + 1])) { br = rmin + k; break; }
-    if (!br) continue;
-    const ref = refineCircle(g, w, h, pcx, pcy, br, 0.85, 1.15);
-    let c = { cx: pcx, cy: pcy, r: br };
-    if (ref && Math.hypot(ref.cx - pcx, ref.cy - pcy) < 0.25 * br && Math.abs(ref.r - br) < 0.15 * br) c = ref;
-    const fs = signedCircleScore(g, w, h, c.cx, c.cy, c.r, thr);
-    if (fs < 0.4 || c.r < rmin * 0.8) continue;
-    out.push({ cx: c.cx, cy: c.cy, r: c.r, score: fs * Math.pow(c.r / m, 0.3) });
+    // все заметные радиусы вокруг этого центра: у блина бывают втулка, кольца и обод — нужен обод (самый большой)
+    const radii = [];
+    for (let k = 0; k < sc.length; k++)
+      if (sc[k] >= 0.4 && (k === 0 || sc[k] >= sc[k - 1]) && (k === sc.length - 1 || sc[k] >= sc[k + 1])) radii.push(rmin + k);
+    for (const br of radii.slice(-4)) {
+      const ref = refineCircle(g, w, h, pcx, pcy, br, 0.85, 1.15);
+      let c = { cx: pcx, cy: pcy, r: br };
+      if (ref && Math.hypot(ref.cx - pcx, ref.cy - pcy) < 0.25 * br && Math.abs(ref.r - br) < 0.15 * br) c = ref;
+      const fs = signedCircleScore(g, w, h, c.cx, c.cy, c.r, thr);
+      if (fs < 0.4 || c.r < rmin * 0.8) continue;
+      out.push({ cx: c.cx, cy: c.cy, r: c.r, score: fs * Math.pow(c.r / m, 0.3) });
+    }
   }
   out.sort((a, b) => b.score - a.score);
-  const uniq = [];
-  for (const c of out) if (!uniq.some(u => Math.hypot(u.cx - c.cx, u.cy - c.cy) < 0.5 * Math.max(u.r, c.r))) uniq.push(c);
-  return uniq.slice(0, 6);
+  return out.slice(0, 16);
+}
+
+/** Блин по одному нажатию: ищем круг, на котором лежит точка нажатия (необязательно в центре).
+    Из концентрических кругов (втулка, кольца, обод) берём обод. */
+BP.snapFromTap = function (gray, w, h, tx, ty) {
+  const g = blur5(gray, w, h);
+  const { gx, gy } = sobel(g, w, h);
+  const mags = []; for (let i = 0; i < gx.length; i += 7) mags.push(Math.hypot(gx[i], gy[i]));
+  mags.sort((a, b) => a - b);
+  const thr = Math.max(4, mags[Math.floor(mags.length * 0.9)]);
+  const m = Math.min(w, h), rmin = Math.max(8, 0.05 * m), rmax = 0.5 * m;
+  const res = [];
+  for (let r = rmin; r <= rmax; r *= 1.06) {
+    const step = Math.max(2, r / 7);
+    let best = { s: 0 };
+    for (let dy = -r; dy <= r; dy += step) for (let dx = -r; dx <= r; dx += step) {
+      if (dx * dx + dy * dy > 0.85 * r * r) continue;       // нажатие внутри блина
+      const s = signedCircleScore(g, w, h, tx + dx, ty + dy, r, thr, 64);
+      if (s > best.s) best = { s, cx: tx + dx, cy: ty + dy, r };
+    }
+    if (best.s > 0) res.push(best);
+  }
+  if (!res.length) return null;
+  // уточняем каждый заметный радиус; оценка = согласованность края × сколько обода реально видно
+  const top = Math.max(...res.map(c => c.s));
+  // по одному лучшему на каждый «горб» по радиусу (втулка, кольца, обод), иначе мелкие радиусы вытесняют обод
+  const good = res.filter((c, i) => c.s >= Math.max(0.25, 0.5 * top) && (i === 0 || c.s >= res[i - 1].s) && (i === res.length - 1 || c.s >= res[i + 1].s))
+    .sort((a, b) => b.s - a.s).slice(0, 10);
+  const refined = [];
+  for (const c of good) {
+    let b = { s: c.s, cx: c.cx, cy: c.cy, r: c.r };
+    const st = Math.max(1, c.r / 14);
+    for (let it = 0; it < 2; it++) {
+      const sx = b.cx, sy = b.cy, sr = b.r, q = it ? st / 3 : st;
+      for (let dr = -2 * q; dr <= 2 * q; dr += q) for (let dy = -2 * q; dy <= 2 * q; dy += q) for (let dx = -2 * q; dx <= 2 * q; dx += q) {
+        const s2 = signedCircleScore(g, w, h, sx + dx, sy + dy, sr + dr, thr);
+        if (s2 > b.s) b = { s: s2, cx: sx + dx, cy: sy + dy, r: sr + dr };
+      }
+    }
+    if (Math.hypot(tx - b.cx, ty - b.cy) > 0.92 * b.r) continue;
+    const e = refineCircle(g, w, h, b.cx, b.cy, b.r, 0.92, 1.08);
+    b.cov = e ? e.coverage : 0;
+    b.q = b.s * (0.4 + b.cov);
+    refined.push(b);
+  }
+  if (!refined.length) return null;
+  const qmax = Math.max(...refined.map(c => c.q));
+  // из хороших (не хуже 80% лучшего) концентрических кругов берём самый большой — это обод, а не втулка или кольцо
+  BP.snapFromTap.debug = refined;
+  const best = refined.reduce((a, c) => (c.q > a.q ? c : a));
+  // концентрические с лучшим: берём самый большой, у которого край достаточно чёткий — это обод блина
+  let pick = best;
+  for (const c of refined)
+    if (c.r > pick.r * 1.06 && Math.hypot(c.cx - best.cx, c.cy - best.cy) < 0.35 * c.r && c.s >= 0.3 && c.cov >= 0.45 && c.q >= 0.45 * qmax) pick = c;
+  if (!pick || pick.s < 0.3) return null;
+  const ref = refineCircle(g, w, h, pick.cx, pick.cy, pick.r, 0.88, 1.12);
+  if (ref && ref.coverage > 0.5 && Math.hypot(ref.cx - pick.cx, ref.cy - pick.cy) < 0.1 * pick.r && Math.abs(ref.r - pick.r) < 0.08 * pick.r)
+    return { cx: ref.cx, cy: ref.cy, r: ref.r, score: pick.s };
+  return { cx: pick.cx, cy: pick.cy, r: pick.r, score: pick.s };
 };
 
 /** Уточнить круг вокруг точки, которую выделил человек. */
@@ -2506,89 +2620,119 @@ BP.snapCircle = function (gray, w, h, cx, cy, r) {
 };
 
 // ---------------------------------------------------------------- слежение за блином
-/** frames: массив Uint8Array (серый, w×h). Возвращает {x[],y[],ok[],r,ellipse}. onProg(i) */
+/** Слежение за блином. frames: массив Uint8Array (серый, w×h).
+    Положение ищем по «картинке» блина (ржавчина, надписи, втулка) — корреляцией с образцом с первого кадра,
+    который понемногу обновляется. Так работает, даже когда край блина сливается с фоном или часть блина за кадром.
+    Возвращает {x[], y[], r, rSeries[], ellipses[], lost}. */
 BP.trackPlate = async function (frames, w, h, init, onProg, shouldStop) {
   const n = frames.length;
-  const X = new Float64Array(n).fill(NaN), Y = new Float64Array(n).fill(NaN);
+  const X = new Float64Array(n).fill(NaN), Y = new Float64Array(n).fill(NaN), rSeries = new Float64Array(n).fill(NaN);
   const r0 = init.r;
-  const K = 48, scales = [0.9, 0.95, 1, 1.05, 1.1];
-  const cosT = [], sinT = [];
-  for (let k = 0; k < K; k++) { cosT.push(Math.cos(2 * Math.PI * k / K)); sinT.push(Math.sin(2 * Math.PI * k / K)); }
-  const radii = [], rSeries = new Float64Array(n).fill(NaN);
-  const ellipses = [];
-  let cx = init.cx, cy = init.cy, vx = 0, vy = 0, lostRun = 0, refScore = 0, pol = 0;
-  let rc = r0;          // текущий радиус: при наклонной камере блин внизу кадра выглядит меньше, чем вверху
+  // образец: диск 0.8 r вокруг центра (без фона за краем блина)
+  const rt = 0.8 * r0;
+  const fine = Math.max(1, Math.round(rt / 32)), coarse = fine * 3;
+  const offs = [];
+  // только кольцо блина: втулка и конец грифа торчат к камере и при смене ракурса «уезжают» относительно блина
+  const rIn = 0.38 * r0;
+  for (let dy = -Math.floor(rt); dy <= rt; dy += fine) for (let dx = -Math.floor(rt); dx <= rt; dx += fine) {
+    const q = dx * dx + dy * dy;
+    if (q <= rt * rt && q >= rIn * rIn) offs.push([dx, dy]);
+  }
+  const coarseIdx = offs.map((o, i) => i).filter(i => (offs[i][0] / fine) % 3 === 0 && (offs[i][1] / fine) % 3 === 0);
+  const fineIdx = offs.map((o, i) => i);
+  const blurred = new Map();
+  const getG = (i) => { if (!blurred.has(i)) { blurred.set(i, blur5(frames[i], w, h)); if (blurred.size > 3) blurred.delete(blurred.keys().next().value); } return blurred.get(i); };
+  const g0 = getG(0);
+  const T = new Float32Array(offs.length), Tok = new Uint8Array(offs.length);
+  offs.forEach(([dx, dy], i) => {
+    const x = init.cx + dx, y = init.cy + dy;
+    if (x >= 0 && y >= 0 && x <= w - 1 && y <= h - 1) { T[i] = bil(g0, w, h, x, y); Tok[i] = 1; }
+  });
+  let sc = 1;           // размер блина относительно образца: меняется, когда блин ближе/дальше от камеры
+  function ncc(g, cx, cy, idx, scl) {
+    const k = scl || sc;
+    let n0 = 0, sI = 0, sT = 0, sII = 0, sTT = 0, sIT = 0;
+    for (const i of idx) {
+      if (!Tok[i]) continue;
+      const x = cx + k * offs[i][0], y = cy + k * offs[i][1];
+      if (x < 0 || y < 0 || x > w - 1 || y > h - 1) continue;
+      const I = bil(g, w, h, x, y), t = T[i];
+      n0++; sI += I; sT += t; sII += I * I; sTT += t * t; sIT += I * t;
+    }
+    if (n0 < 0.35 * idx.length) return -1;
+    const cov = sIT - sI * sT / n0, vI = sII - sI * sI / n0, vT = sTT - sT * sT / n0;
+    if (vI <= 1e-6 || vT <= 1e-6) return -1;
+    return cov / Math.sqrt(vI * vT);
+  }
+  const radii = [], ellipses = [];
+  let cx = init.cx, cy = init.cy, vx = 0, vy = 0, lostRun = 0;
   let last = performance.now();
-
-  function window(f, x0, y0, x1, y1) {   // сглаженный кусок кадра + градиенты
-    x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0));
-    x1 = Math.min(w - 1, Math.ceil(x1)); y1 = Math.min(h - 1, Math.ceil(y1));
-    const ww = x1 - x0 + 1, hh = y1 - y0 + 1;
-    const src = new Float32Array(ww * hh);
-    for (let y = 0; y < hh; y++) {
-      const so = (y + y0) * w + x0, d = y * ww;
-      for (let x = 0; x < ww; x++) src[d + x] = f[so + x];
-    }
-    const g = blur5(src, ww, hh);
-    const sb = sobel(g, ww, hh);
-    return { x0, y0, ww, hh, g, gx: sb.gx, gy: sb.gy };
-  }
-  function score(W, x, y, r) {
-    let s = 0;
-    for (let k = 0; k < K; k++) {
-      let best = 0;
-      for (const sc of scales) {
-        const px = x + cosT[k] * r * sc - W.x0, py = y + sinT[k] * r * sc - W.y0;
-        if (px < 1 || py < 1 || px > W.ww - 2 || py > W.hh - 2) continue;
-        const v = pol * (bil(W.gx, W.ww, W.hh, px, py) * cosT[k] + bil(W.gy, W.ww, W.hh, px, py) * sinT[k]);
-        if (v > best) best = v;
-      }
-      s += best;
-    }
-    return s / K;
-  }
-
+  X[0] = cx; Y[0] = cy; rSeries[0] = r0;
   for (let i = 0; i < n; i++) {
-    const f = frames[i];
-    const R = Math.min(1.6 * rc, (0.5 + Math.min(lostRun, 6) * 0.2) * rc);
-    const px = cx + vx, py = cy + vy;
-    const W = window(f, px - R - 1.4 * rc, py - R - 1.4 * rc, px + R + 1.4 * rc, py + R + 1.4 * rc);
-    if (i === 0) pol = polarity(W.g, W.ww, W.hh, init.cx - W.x0, init.cy - W.y0, rc);
-    let bs = -1, bx = px, by = py;
-    const stepG = Math.max(1, rc / 30);
-    for (let dy = -R; dy <= R; dy += stepG) for (let dx = -R; dx <= R; dx += stepG) {
-      if (dx * dx + dy * dy > R * R) continue;
-      const s = score(W, px + dx, py + dy, rc);
-      if (s > bs) { bs = s; bx = px + dx; by = py + dy; }
-    }
-    let ok = true;
-    if (i === 0) { bx = init.cx; by = init.cy; bs = score(W, bx, by, rc); refScore = bs; }
-    else if (bs < 0.4 * refScore) ok = false;
-    if (ok) {
-      // центр — по краю нужного знака при известном радиусе; радиус и овал — только по хорошо видимому ободу
-      const ref = refineCircle(W.g, W.ww, W.hh, bx - W.x0, by - W.y0, rc, 0.85, 1.15, pol);
-      const good = ref && Math.hypot(ref.cx + W.x0 - bx, ref.cy + W.y0 - by) < 0.15 * rc && ref.r > 0.88 * rc && ref.r < 1.12 * rc && ref.coverage > 0.75;
-      if (good) {
-        bx = ref.cx + W.x0; by = ref.cy + W.y0;
-        rc = 0.6 * rc + 0.4 * ref.r;
-      } else {
-        const fx = refineCircle(W.g, W.ww, W.hh, bx - W.x0, by - W.y0, rc, 0.85, 1.15, pol, rc);
-        if (fx && Math.hypot(fx.cx + W.x0 - bx, fx.cy + W.y0 - by) < 0.25 * rc && fx.coverage > 0.3) { bx = fx.cx + W.x0; by = fx.cy + W.y0; }
+    const g = getG(i);
+    if (i > 0) {
+      const px = cx + vx, py = cy + vy;
+      const rc = r0 * sc;
+      const R = Math.min(1.2 * rc, (0.35 + 0.15 * Math.min(lostRun, 5)) * rc + Math.hypot(vx, vy));
+      // грубо
+      let best = -2, bx = px, by = py;
+      for (let dy = -R; dy <= R; dy += coarse) for (let dx = -R; dx <= R; dx += coarse) {
+        const v = ncc(g, px + dx, py + dy, coarseIdx);
+        if (v > best) { best = v; bx = px + dx; by = py + dy; }
       }
-      if (good) {
-        radii.push(ref.r);
-        if (ellipses.length < 400) {
-          const el = fitEllipse(ref.edges.px, ref.edges.py);
-          if (el) el.edges = { px: ref.edges.px.map(v => v + W.x0), py: ref.edges.py.map(v => v + W.y0) };
-          if (el && el.b / el.a > 0.5) { el.cx += W.x0; el.cy += W.y0; el.frame = i; ellipses.push(el); }
+      // точно
+      let fb = -2, fx = bx, fy = by;
+      for (let dy = -coarse; dy <= coarse; dy += 1) for (let dx = -coarse; dx <= coarse; dx += 1) {
+        const v = ncc(g, bx + dx, by + dy, fineIdx);
+        if (v > fb) { fb = v; fx = bx + dx; fy = by + dy; }
+      }
+      const sub = (a, b2, c2) => { const d = a - 2 * b2 + c2; return d < 0 ? 0.5 * (a - c2) / d : 0; };
+      // доли пикселя
+      const ox = sub(ncc(g, fx - 1, fy, fineIdx), fb, ncc(g, fx + 1, fy, fineIdx));
+      const oy = sub(ncc(g, fx, fy - 1, fineIdx), fb, ncc(g, fx, fy + 1, fineIdx));
+      fx += Math.max(-0.5, Math.min(0.5, ox)); fy += Math.max(-0.5, Math.min(0.5, oy));
+      // обод виден — центр и размер берём по нему (геометрия надёжнее картинки); не нашли по картинке — ищем по ободу
+      let have = fb >= 0.5;
+      {
+        const rr = r0 * sc, bx0 = have ? fx : px, by0 = have ? fy : py;
+        const rim = refineCircle(g, w, h, bx0, by0, rr, 0.8, 1.25);
+        if (rim && rim.coverage > 0.6 && Math.hypot(rim.cx - bx0, rim.cy - by0) < (have ? 0.3 : 0.5) * rr && rim.r > 0.82 * rr && rim.r < 1.22 * rr) {
+          if (have) { fx = 0.8 * rim.cx + 0.2 * fx; fy = 0.8 * rim.cy + 0.2 * fy; } else { fx = rim.cx; fy = rim.cy; }
+          // размер — по длинной оси овала: под углом блин сжат только поперёк, длинная ось — его настоящий радиус
+          let rr2 = rim.r;
+          const inside = rim.cx - 1.05 * rim.r > 0 && rim.cy - 1.05 * rim.r > 0 && rim.cx + 1.05 * rim.r < w - 1 && rim.cy + 1.05 * rim.r < h - 1;
+          if (rim.coverage > 0.85 && inside) { const el = fitEllipse(rim.edges.px, rim.edges.py); if (el && el.b / el.a > 0.6 && Math.abs(el.a - rim.r) < 0.15 * rim.r) rr2 = el.a; }
+          const target = Math.max(0.97 * sc, Math.min(1.03 * sc, rr2 / r0));     // не больше 3% за кадр
+          sc = 0.6 * sc + 0.4 * target;
+          have = true;
         }
       }
-      if (i > 0) { vx = 0.6 * (bx - cx) + 0.4 * vx; vy = 0.6 * (by - cy) + 0.4 * vy; }
-      cx = bx; cy = by; X[i] = bx; Y[i] = by; rSeries[i] = rc; lostRun = 0;
-      refScore = 0.95 * refScore + 0.05 * bs;
-    } else {
-      lostRun++;
-      cx += vx; cy += vy; vx *= 0.7; vy *= 0.7;
+      if (have) {
+        vx = 0.6 * (fx - cx) + 0.4 * vx; vy = 0.6 * (fy - cy) + 0.4 * vy;
+        cx = fx; cy = fy; X[i] = fx; Y[i] = fy; rSeries[i] = r0 * sc; lostRun = 0;
+        if (fb > 0.8) {          // образец понемногу подстраиваем под свет и поворот блина
+          offs.forEach(([dx, dy], k) => {
+            const x = fx + sc * dx, y = fy + sc * dy;
+            if (x < 0 || y < 0 || x > w - 1 || y > h - 1) return;
+            const I = bil(g, w, h, x, y);
+            if (Tok[k]) T[k] = 0.92 * T[k] + 0.08 * I; else { T[k] = I; Tok[k] = 1; }
+          });
+        }
+      } else {
+        lostRun++;
+        cx += vx; cy += vy; vx *= 0.7; vy *= 0.7;
+      }
+    }
+    // размер блина — по ободу (когда он виден): блин ближе к камере — больше
+    if (Number.isFinite(X[i])) {
+      const rr = r0 * sc;
+      const ref = refineCircle(g, w, h, X[i], Y[i], rr, 0.85, 1.15);
+      const okRim = ref && ref.coverage > 0.55 && Math.hypot(ref.cx - X[i], ref.cy - Y[i]) < 0.12 * rr && ref.r > 0.88 * rr && ref.r < 1.12 * rr;
+      if (okRim && ref.coverage > 0.8 && ellipses.length < 400 && i % 2 === 0) {
+        radii.push(ref.r);
+        const el = fitEllipse(ref.edges.px, ref.edges.py);
+        if (el && el.b / el.a > 0.5) { el.frame = i; el.edges = ref.edges; ellipses.push(el); }
+      }
     }
     if (performance.now() - last > 30) {
       last = performance.now();
@@ -2597,7 +2741,7 @@ BP.trackPlate = async function (frames, w, h, init, onProg, shouldStop) {
       if (shouldStop && shouldStop()) return null;
     }
   }
-  return { x: X, y: Y, r: radii.length ? median(radii) : r0, rSeries, ellipses, lost: X.filter(v => !Number.isFinite(v)).length };
+  return { x: X, y: Y, r: radii.length >= 5 ? median(radii) : r0, rSeries, ellipses, lost: X.filter(v => !Number.isFinite(v)).length };
 };
 
 // ---------------------------------------------------------------- Лукас–Канаде
@@ -2691,14 +2835,19 @@ BP.lkPath = async function (cache, f0, f1, pt, tick) {
 // ---------------------------------------------------------------- поправка на камеру
 /** Гомография «повернуть камеру в ровное положение»: наклон вверх/вниз (pitch, + = камера смотрит вниз),
     поворот вбок (yaw), завал горизонта (roll, + = по часовой). f — фокус в пикселях. */
-BP.cameraRectifier = function (W, H, pitchDeg, yawDeg, rollDeg, f) {
-  const cx = W / 2, cy = H / 2;
+/** Поворот «оси камеры → ровные оси» (x вправо, y вниз, z вперёд). */
+BP.cameraRotation = function (pitchDeg, yawDeg, rollDeg) {
   const t = pitchDeg * Math.PI / 180, p = yawDeg * Math.PI / 180, r = -rollDeg * Math.PI / 180;
   const Rx = [[1, 0, 0], [0, Math.cos(t), Math.sin(t)], [0, -Math.sin(t), Math.cos(t)]];
   const Ry = [[Math.cos(p), 0, Math.sin(p)], [0, 1, 0], [-Math.sin(p), 0, Math.cos(p)]];
   const Rz = [[Math.cos(r), -Math.sin(r), 0], [Math.sin(r), Math.cos(r), 0], [0, 0, 1]];
   const mul = (A, B) => A.map(row => B[0].map((_, j) => row.reduce((s, v, k) => s + v * B[k][j], 0)));
-  const R = mul(mul(Ry, Rx), Rz);
+  return mul(mul(Ry, Rx), Rz);
+};
+
+BP.cameraRectifier = function (W, H, pitchDeg, yawDeg, rollDeg, f) {
+  const cx = W / 2, cy = H / 2;
+  const R = BP.cameraRotation(pitchDeg, yawDeg, rollDeg);
   const identity = !pitchDeg && !yawDeg && !rollDeg;
   return function (x, y) {
     if (identity || !Number.isFinite(x)) return [x, y];
@@ -3038,11 +3187,42 @@ BP.analyze = function (inp) {
     }
     if (rs.length) rRect = median(rs);
   }
-  const mpp = (inp.plateMM / 1000) / (2 * rRect);
-  let ymaxPx = -Infinity;
-  for (const v of sy) if (Number.isFinite(v)) ymaxPx = Math.max(ymaxPx, v);
-  const x0 = Number.isFinite(sx[0]) ? sx[0] : median(sx);
-  const xm = sx.map(v => (v - x0) * mpp), ym = sy.map(v => (ymaxPx - v) * mpp);
+  let mpp = (inp.plateMM / 1000) / (2 * rRect);
+  let xm, ym, perspective = false;
+  // размер блина заметно меняется по ходу (камера близко или под углом) — считаем через расстояние до блина
+  let sizeVar = 0;
+  if (inp.barR) {
+    const rr = Array.from(inp.barR).filter(v => v > 0).sort((a, b) => a - b);
+    if (rr.length > 10) sizeVar = rr[Math.floor(rr.length * 0.95)] / rr[Math.floor(rr.length * 0.05)] - 1;
+  }
+  if (inp.barR && inp.cam && sizeVar > 0.08) {
+    // по размеру блина в каждом кадре знаем расстояние до него: Z = f·R/r, затем X, Y в метрах и поворот камеры
+    const Rm = inp.plateMM / 2000, cam = inp.cam, M = cam.R;
+    // размер блина меняется плавно — сглаживаем сильно (медиана + 0.8 с)
+    const lr0 = Array.from(inp.barR, v => (v > 0 ? Math.log(v) : NaN));
+    const lr = lr0.map((_, i) => median(lr0.slice(Math.max(0, i - 3), i + 4)));
+    const rs = smoothSeries(lr, odd(0.8 / dt)).map(Math.exp);
+    const wx = new Float64Array(n), wy = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const r = rs[i], x = inp.bar.x[i], y = inp.bar.y[i];
+      if (!(r > 0) || !Number.isFinite(x)) { wx[i] = NaN; wy[i] = NaN; continue; }
+      const Z = cam.f * Rm / r, Xc = (x - cam.cx) / cam.f * Z, Yc = (y - cam.cy) / cam.f * Z;
+      wx[i] = M[0][0] * Xc + M[0][1] * Yc + M[0][2] * Z;
+      wy[i] = M[1][0] * Xc + M[1][1] * Yc + M[1][2] * Z;
+    }
+    const s3x = smoothSeries(wx, wb), s3y = smoothSeries(wy, wb);
+    let ymax = -Infinity; for (const v of s3y) if (Number.isFinite(v)) ymax = Math.max(ymax, v);
+    const x0 = Number.isFinite(s3x[0]) ? s3x[0] : median(s3x);
+    xm = s3x.map(v => v - x0); ym = s3y.map(v => ymax - v);
+    mpp = Rm / median(rs);
+    rRect = median(rs);
+    perspective = true;
+  } else {
+    let ymaxPx = -Infinity;
+    for (const v of sy) if (Number.isFinite(v)) ymaxPx = Math.max(ymaxPx, v);
+    const x0 = Number.isFinite(sx[0]) ? sx[0] : median(sx);
+    xm = sx.map(v => (v - x0) * mpp); ym = sy.map(v => (ymaxPx - v) * mpp);
+  }
   const wv = odd(0.08 / dt);
   const vy = savgol(gradient(fillNan(ym).out, t), wv), vx = savgol(gradient(fillNan(xm).out, t), wv);
   const reps = detectReps(t, fillNan(ym).out, vy, ex);
@@ -3086,7 +3266,7 @@ BP.analyze = function (inp) {
       r.depthCm = (joints.hip.y[r.start] - joints.knee.y[r.start]) * mpp * 100;
   }
   const speed = vy.map((v, i) => Math.hypot(v, vx[i]));
-  return { exercise: ex, n, t, dt, mpp, rRect, xm, ym, vy, vx, speed, phase, repNo, reps, angles, joints, jointsRaw,
+  return { exercise: ex, n, t, dt, mpp, rRect, perspective, sizeVar, xm, ym, vy, vx, speed, phase, repNo, reps, angles, joints, jointsRaw,
     barPx: { x: sxRaw, y: syRaw }, lost: inp.bar.x.filter(v => !Number.isFinite(v)).length };
 };
 
@@ -3095,6 +3275,7 @@ BP.summary = function (res, meta) {
   out.push(`Упражнение: ${BP.EXERCISES[ex]}`);
   if (meta.name) out.push(`Видео: ${meta.name}`);
   out.push(`Масштаб: блин ${meta.plateMM} мм = ${(2 * res.rRect).toFixed(0)} px → 1 px ≈ ${(res.mpp * 1000).toFixed(1)} мм`);
+  if (res.perspective) out.push(`Блин по ходу то ближе, то дальше от камеры (размер меняется на ${(res.sizeVar * 100).toFixed(0)}%) — это учтено.`);
   if (meta.cameraText) out.push(`Камера: ${meta.cameraText}`);
   out.push(`Повторов найдено: ${reps.length}`, "");
   reps.forEach((r, k) => {
@@ -3458,7 +3639,9 @@ async function start() {
   const c0 = BP.findPlates(S.gray[0], S.tw, S.th);
   S.cands = BP.rankByMotion(S.gray, S.tw, S.th, c0);
   S.candIdx = 0;
-  S.plate = S.cands[0] || null;
+  // не уверены (круг не двигается или слабый край) — лучше спросить, чем подсунуть не тот круг
+  const top = S.cands[0];
+  S.plate = top && top.moves >= 0.3 && top.score >= 0.12 ? top : null;
   await plateScreen();
 }
 
@@ -3598,7 +3781,7 @@ async function plateScreen() {
     cv.addEventListener("pointerup", plateUp);
     cv.addEventListener("pointercancel", () => { plateDrag = null; drawPlate(); });
   }
-  plateMode = S.plate ? "view" : "manual";
+  plateMode = "view";
   vertPts = S.vertLine ? S.vertLine.slice() : [];
   S.bmp0 = await frameBitmap(0);
   plateStage.layout();
@@ -3606,13 +3789,13 @@ async function plateScreen() {
 }
 function updatePlateUI() {
   const n = S.cands.length;
-  $("#plateQ").textContent = plateMode === "manual" ? "Обведи блин" : (S.plate ? "Зелёный круг — блин на штанге?" : "Блин не найден");
+  $("#plateQ").textContent = S.plate ? "Зелёный круг — блин на штанге?" : "Нажми на блин на штанге";
   $("#plateNext").disabled = n < 2 || plateMode !== "view";
   $("#plateNext").textContent = n > 1 ? `Другой круг (${S.candIdx + 1} из ${n})` : "Другой круг";
   $("#plateYes").disabled = !S.plate;
-  $("#plateManualNote").classList.toggle("hidden", plateMode !== "manual");
-  $("#plateInfo").textContent = !S.plate ? "Нажми «Обвести блин вручную»." :
-    (S.plate.manual ? "Круг поставлен вручную." : (S.plate.moves != null && S.plate.moves < 0.15 ? "Этот круг почти не двигается по видео — возможно, это блин на стойке." : ""));
+  $("#plateInfo").textContent = !S.plate ? "Не уверена, где блин, — нажми на него на кадре." :
+    (S.plate.snapped ? "Круг подогнан по твоему нажатию." : S.plate.manual ? "Круг обведён вручную." :
+      (S.plate.moves != null && S.plate.moves < 0.15 ? "Этот круг почти не двигается по видео — возможно, это блин на стойке." : ""));
   $("#vertBtn").textContent = plateMode === "vert" ? "Нажми верх и низ линии…" : "Отметить вертикаль";
   $("#vertInfo").textContent = S.vertLine ? "Линия отмечена — завал учтётся." : "";
   drawPlate();
@@ -3622,7 +3805,7 @@ function drawPlate() {
   const c = st.ctx, k = st.k;
   c.setTransform(1, 0, 0, 1, 0, 0);
   c.drawImage(S.bmp0, 0, 0, st.cv.width, st.cv.height);
-  const circ = plateDrag && plateMode === "manual" ? plateDrag : (S.plate ? { cx: S.plate.cx * S.sc, cy: S.plate.cy * S.sc, r: S.plate.r * S.sc } : null);
+  const circ = plateDrag && plateDrag.moved ? plateDrag : (S.plate ? { cx: S.plate.cx * S.sc, cy: S.plate.cy * S.sc, r: S.plate.r * S.sc } : null);
   if (circ) {
     c.lineWidth = Math.max(2, 3 * k); c.strokeStyle = "#3dff6e";
     c.beginPath(); c.arc(circ.cx * k, circ.cy * k, circ.r * k, 0, 7); c.stroke();
@@ -3644,23 +3827,30 @@ function plateDown(e) {
     updatePlateUI();
     return;
   }
-  if (plateMode !== "manual") return;
   try { $("#plateCv").setPointerCapture(e.pointerId); } catch (err) { /* не важно */ }
-  plateDrag = { cx: p[0], cy: p[1], r: 1 };
+  plateDrag = { cx: p[0], cy: p[1], r: 1, moved: false };
 }
 function plateMove(e) {
   if (!plateDrag) return;
   const p = plateStage.toFrame(e);
   plateDrag.r = Math.hypot(p[0] - plateDrag.cx, p[1] - plateDrag.cy);
+  if (plateDrag.r * plateStage.cssK > 10) { plateDrag.moved = true; plateMode = "manual"; }
   drawPlate();
 }
 function plateUp() {
   if (!plateDrag) return;
   const d = plateDrag; plateDrag = null;
+  plateMode = "view";
+  if (!d.moved) {                              // просто нажатие — ищем блин, на который нажали
+    const c = BP.snapFromTap(S.gray[0], S.tw, S.th, d.cx / S.sc, d.cy / S.sc);
+    if (c) S.plate = { cx: c.cx, cy: c.cy, r: c.r, snapped: true };
+    else toast("Не нашла край блина здесь — попробуй нажать ближе к центру блина или обведи его.");
+    updatePlateUI();
+    return;
+  }
   if (d.r < 6) { drawPlate(); return; }
   const c = BP.snapCircle(S.gray[0], S.tw, S.th, d.cx / S.sc, d.cy / S.sc, d.r / S.sc);
   S.plate = { cx: c.cx, cy: c.cy, r: c.r, manual: true };
-  plateMode = "view";
   updatePlateUI();
 }
 $("#plateNext").addEventListener("click", () => {
@@ -3669,7 +3859,6 @@ $("#plateNext").addEventListener("click", () => {
   S.plate = S.cands[S.candIdx];
   updatePlateUI();
 });
-$("#plateManual").addEventListener("click", () => { plateMode = "manual"; updatePlateUI(); });
 $("#vertBtn").addEventListener("click", () => { plateMode = "vert"; vertPts = []; updatePlateUI(); });
 $("#vertClear").addEventListener("click", () => { S.vertLine = null; vertPts = []; plateMode = "view"; updatePlateUI(); });
 $("#plateYes").addEventListener("click", () => runTracking().catch(err => { console.error(err); alertBox(err.message); show("s-plate"); }));
@@ -4241,6 +4430,8 @@ function computeResult() {
     exercise: S.exercise, t: S.frames.map(f => f.t),
     bar: { x: Array.from(tr.x, v => v * sc), y: Array.from(tr.y, v => v * sc) },
     plateR: tr.r * sc, plateEdges: edges, plateMM: S.plateMM, joints, rect,
+    barR: Array.from(tr.rSeries, v => v * sc),
+    cam: { f: focal(), cx: S.W / 2, cy: S.H / 2, R: BP.cameraRotation(c.mode === "off" ? 0 : c.pitch, c.mode === "off" ? 0 : c.yaw, c.mode === "off" ? 0 : c.roll) },
   });
   S.summary = BP.summary(S.res, { name: S.file.name, plateMM: S.plateMM, cameraText: camText() });
 }
