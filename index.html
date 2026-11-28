@@ -73,6 +73,12 @@ pre{white-space:pre-wrap;font:13px/1.5 ui-monospace,Consolas,monospace;margin:0;
 .dl{display:flex;flex-direction:column;gap:8px}
 .dl button{width:100%}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#000c;color:#fff;padding:10px 16px;border-radius:10px;z-index:50;font-size:14px;max-width:90%}
+.camscene{margin-top:8px;max-width:560px}
+.camsvg{width:100%;max-width:560px;display:block;background:#1a1d22;border-radius:10px;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.camread{margin:8px 0 4px;font-weight:600}
+.camrng{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--mut);margin-top:4px}
+.camrng span{width:110px;flex:none}
+.camrng input{flex:1;accent-color:var(--acc)}
 .kv{display:grid;grid-template-columns:auto auto;gap:6px 10px;align-items:center}
 </style>
 </head>
@@ -105,14 +111,20 @@ pre{white-space:pre-wrap;font:13px/1.5 ui-monospace,Consolas,monospace;margin:0;
       <label class="f">Углы в суставах
         <select id="anglesMode"><option value="manual">ставлю точки сам</option><option value="none">не считать</option></select>
       </label>
-      <label class="f">Камера стояла
-        <select id="camWhere"><option value="level">примерно на уровне штанги</option><option value="down">выше, смотрела вниз</option><option value="up">ниже (на полу), смотрела вверх</option></select>
-      </label>
       <label class="f">Камера телефона
         <select id="lens"><option value="26">основная (1×)</option><option value="13">широкая (0,5×)</option><option value="52">2×</option><option value="77">3×</option></select>
       </label>
     </div>
-    <p class="mut small" style="margin:10px 0 0">Стандартный блин 20/25 кг и бампер — 450 мм. Наклон и поворот камеры программа сама определит по тому, насколько блин в кадре похож на овал. Положение и объектив камеры помогают ей не ошибиться.</p>
+    <p class="mut small" style="margin:10px 0 0">Стандартный блин 20/25 кг и бампер — 450 мм. Объектив нужен для поправки на наклон камеры.</p>
+  </div>
+  <div class="card">
+    <h2>4. Как стояла камера</h2>
+    <div class="seg camseg" data-target="start"><button data-v="manual" class="on">Вручную</button><button data-v="auto">Автоматически</button></div>
+    <div class="cammanual" style="margin-top:12px">
+      <div class="mut small">Поставь камеру примерно как она стояла, когда снимал: высота штатива и расстояние до штанги. По ним программа посчитает наклон камеры и поправит скорость и углы.</div>
+      <div id="camSceneStart" class="camscene"></div>
+    </div>
+    <div class="camautobox mut small hidden" style="margin-top:12px">Программа сама определит наклон и поворот камеры по тому, насколько блин в кадре похож на овал. Лучше всего работает, когда блин крупный и чёткий. Если результат покажется странным, на экране итога можно переключиться на «Вручную».</div>
   </div>
   <button class="pri" id="startBtn" disabled style="width:100%;padding:14px">Начать</button>
 </section>
@@ -197,16 +209,12 @@ pre{white-space:pre-wrap;font:13px/1.5 ui-monospace,Consolas,monospace;margin:0;
         <div class="mut small" id="dlNote"></div>
       </div>
       <div class="panel">
-        <h3>Итог</h3>
-        <pre id="sumText"></pre>
-      </div>
-      <div class="panel">
         <h3>Камера</h3>
+        <div class="seg camseg" data-target="result"><button data-v="manual">Вручную</button><button data-v="auto">Автоматически</button></div>
+        <div class="cammanual"><div id="camSceneRes" class="camscene"></div></div>
         <div class="small" id="camInfo"></div>
-        <label class="f">Камера стояла
-          <select id="camWhere2"><option value="level">примерно на уровне штанги</option><option value="down">выше, смотрела вниз</option><option value="up">ниже (на полу), смотрела вверх</option></select>
-        </label>
-        <details id="camDet"><summary>Поправить вручную</summary>
+        <button class="sm pri hidden" id="camRecalc">Пересчитать с этой камерой</button>
+        <details id="camDet"><summary>Точные углы (если знаешь их)</summary>
           <div class="col" style="margin-top:10px">
             <div class="kv">
               <span>Наклон вниз, °</span><input type="number" id="camPitch" step="0.5">
@@ -214,10 +222,13 @@ pre{white-space:pre-wrap;font:13px/1.5 ui-monospace,Consolas,monospace;margin:0;
               <span>Завал горизонта, °</span><input type="number" id="camRoll" step="0.5">
             </div>
             <div class="mut small">Наклон вниз: камера смотрит сверху вниз (+) или снизу вверх (−). Поворот вбок: камера смотрит не строго сбоку. Завал: телефон стоял криво.</div>
-            <div class="note small">Помощник по высоте: камера стоит выше грифа на <input type="number" id="hDiff" style="width:70px" value="0"> см, до грифа <input type="number" id="hDist" style="width:70px" value="3" step="0.1"> м и наведена на штангу → <button class="sm" id="hCalc">посчитать наклон</button></div>
-            <div class="row"><button class="sm pri" id="camApply">Пересчитать</button><button class="sm" id="camAuto">Вернуть авто</button><button class="sm" id="camOff">Без поправки</button></div>
+            <div class="row"><button class="sm pri" id="camApply">Пересчитать по этим углам</button><button class="sm" id="camOff">Без поправки</button></div>
           </div>
         </details>
+      </div>
+      <div class="panel">
+        <h3>Итог</h3>
+        <pre id="sumText"></pre>
       </div>
       <div class="row">
         <button id="backPoints">Поправить точки</button>
@@ -2777,7 +2788,10 @@ BP.estimateCamera = function (ells, W, H, f, rollDeg = 0, where = "level") {
   // овал даёт два решения; какое верное — подсказывает человек: камера на уровне штанги, выше (смотрит вниз) или ниже (вверх)
   const tilt = (c) => Math.hypot(c.pitch, c.yaw);
   let best = cands.slice().sort((a, b) => tilt(a) - tilt(b))[0];
-  if (where === "down" || where === "up") {
+  if (where === "auto") {          // само: берём решение, одинаковое на всех кадрах; если не различить — «почти ровно»
+    const bySpread = cands.slice().sort((a, b) => a.spread - b.spread);
+    if (bySpread[1].spread > 1.3 * bySpread[0].spread + 0.5) best = bySpread[0];
+  } else if (where === "down" || where === "up") {
     const sg = where === "down" ? 1 : -1;
     const ok = cands.filter(c => sg * c.pitch > 2).sort((a, b) => a.spread - b.spread);
     if (ok.length) best = ok[0];
@@ -3121,6 +3135,126 @@ G.BP = BP;
 
 </script>
 <script>
+/* BarPath — схема «спортсмен + камера на штативе»: тянешь камеру — меняется высота и расстояние */
+(function () {
+"use strict";
+const SVGNS = "http://www.w3.org/2000/svg";
+const K = 58, FLOOR = 228, VBW = 460, VBH = 250;     // 1 м = 58 px
+// куда обычно наведена камера — середина хода штанги, м
+const AIM = { squat: { x: 0.04, h: 1.2 }, bench: { x: -0.28, h: 0.85 }, deadlift: { x: 0.1, h: 0.55 } };
+const BASE_X = 92;
+const LIM = { h: [0.1, 2.2], d: [1, 5.5] };
+
+function P(x, h) { return [BASE_X + x * K, FLOOR - h * K]; }
+function seg(a, b, w, col) { const A = P(...a), B = P(...b); return `<line x1="${A[0]}" y1="${A[1]}" x2="${B[0]}" y2="${B[1]}" stroke="${col}" stroke-width="${w}" stroke-linecap="round"/>`; }
+function circ(c, r, fill, stroke) { const C = P(...c); return `<circle cx="${C[0]}" cy="${C[1]}" r="${r * K}" fill="${fill}" ${stroke ? `stroke="${stroke}" stroke-width="2"` : ""}/>`; }
+
+function figure(ex) {
+  const body = "#8fa3bf", w = 9, plate = (c) => circ(c, 0.225, "rgba(42,47,56,.55)", "#c9ced6") + circ(c, 0.03, "#c9ced6");
+  let s = "";
+  if (ex === "bench") {
+    s += `<rect x="${P(-0.7, 0.45)[0]}" y="${P(-0.7, 0.45)[1]}" width="${1.25 * K}" height="${0.07 * K}" rx="3" fill="#59606d"/>`;
+    s += seg([-0.55, 0.42], [-0.55, 0], 5, "#59606d") + seg([0.45, 0.42], [0.45, 0], 5, "#59606d");
+    const head = [-0.6, 0.6], sh = [-0.38, 0.56], hip = [0.22, 0.56], knee = [0.62, 0.62], ank = [0.68, 0.06];
+    const elb = [-0.42, 0.74], wr = [-0.3, 0.9];
+    s += seg(sh, hip, 13, body) + seg(hip, knee, w, body) + seg(knee, ank, w, body) + seg(sh, elb, 7, body) + seg(elb, wr, 7, body);
+    s += circ(head, 0.11, body);
+    s += plate([-0.3, 0.92]);
+  } else if (ex === "deadlift") {
+    const ank = [0, 0.06], knee = [0.17, 0.48], hip = [-0.26, 0.82], sh = [0.16, 1.28], head = [0.31, 1.42], hand = [0.1, 0.56];
+    s += seg(ank, knee, w, body) + seg(knee, hip, w, body) + seg(hip, sh, 13, body) + seg(sh, hand, 7, body);
+    s += circ(head, 0.11, body);
+    s += plate([0.1, 0.55]);
+  } else {
+    const ank = [0, 0.06], knee = [0.36, 0.5], hip = [-0.1, 0.62], sh = [0.1, 1.12], head = [0.24, 1.3], elb = [-0.08, 1.02], hand = [0.0, 1.17];
+    s += seg(ank, knee, w, body) + seg(knee, hip, w, body) + seg(hip, sh, 13, body) + seg(sh, elb, 6, body) + seg(elb, hand, 6, body);
+    s += circ(head, 0.11, body);
+    s += plate([0.04, 1.2]);
+  }
+  return s;
+}
+
+/** host — элемент; get() → {exercise, h, d}; set(h,d) сохраняет; onChange() после изменения. */
+window.BPCamScene = function (host, get, set, onChange) {
+  host.innerHTML = "";
+  const svg = document.createElementNS(SVGNS, "svg");
+  svg.setAttribute("viewBox", `0 0 ${VBW} ${VBH}`);
+  svg.setAttribute("class", "camsvg");
+  host.appendChild(svg);
+  const read = document.createElement("div"); read.className = "camread";
+  host.appendChild(read);
+  const mk = (label, min, max, step) => {
+    const l = document.createElement("label"); l.className = "camrng";
+    const t = document.createElement("span"); t.textContent = label;
+    const r = document.createElement("input"); r.type = "range"; r.min = min; r.max = max; r.step = step;
+    l.append(t, r); host.appendChild(l); return r;
+  };
+  const rh = mk("Высота камеры", LIM.h[0], LIM.h[1], 0.05);
+  const rd = mk("До штанги", LIM.d[0], LIM.d[1], 0.1);
+
+  function pitchOf(st) { const a = AIM[st.exercise] || AIM.squat; return Math.atan2(st.h - a.h, st.d) * 180 / Math.PI; }
+  function draw() {
+    const st = get(), a = AIM[st.exercise] || AIM.squat;
+    const aim = P(a.x, a.h);
+    const cx = aim[0] + st.d * K, cy = FLOOR - st.h * K;
+    const pitch = pitchOf(st), ang = Math.atan2(aim[1] - cy, aim[0] - cx);
+    const fov = 19 * Math.PI / 180, L = 520;
+    let s = `<rect x="0" y="0" width="${VBW}" height="${VBH}" fill="transparent"/>`;
+    s += `<line x1="0" y1="${FLOOR}" x2="${VBW}" y2="${FLOOR}" stroke="#4a505c" stroke-width="2"/>`;
+    // поле зрения
+    s += `<path d="M${cx},${cy} L${cx + L * Math.cos(ang - fov)},${cy + L * Math.sin(ang - fov)} L${cx + L * Math.cos(ang + fov)},${cy + L * Math.sin(ang + fov)} Z" fill="rgba(79,163,255,.10)"/>`;
+    s += figure(st.exercise);
+    s += `<line x1="${cx}" y1="${cy}" x2="${aim[0]}" y2="${aim[1]}" stroke="#4fa3ff" stroke-width="1.6" stroke-dasharray="5 4"/>`;
+    s += `<circle cx="${aim[0]}" cy="${aim[1]}" r="3.5" fill="#4fa3ff"/>`;
+    // штатив
+    const top = cy + 9;
+    s += `<line x1="${cx}" y1="${top}" x2="${cx - 15}" y2="${FLOOR}" stroke="#aeb6c2" stroke-width="2.5" stroke-linecap="round"/>`;
+    s += `<line x1="${cx}" y1="${top}" x2="${cx + 15}" y2="${FLOOR}" stroke="#aeb6c2" stroke-width="2.5" stroke-linecap="round"/>`;
+    s += `<line x1="${cx}" y1="${top}" x2="${cx}" y2="${FLOOR}" stroke="#aeb6c2" stroke-width="2" stroke-linecap="round"/>`;
+    // камера (смотрит на штангу)
+    const deg = ang * 180 / Math.PI;
+    s += `<g transform="translate(${cx},${cy}) rotate(${deg})" class="camgrip">`;
+    s += `<rect x="-12" y="-10" width="30" height="20" rx="4" fill="#4fa3ff"/><rect x="18" y="-6" width="9" height="12" rx="2" fill="#2f7fd6"/><circle cx="3" cy="0" r="4.5" fill="#0d2a4a"/>`;
+    s += `</g>`;
+    // размеры
+    const dx = Math.min(VBW - 8, cx + 34);
+    s += `<line x1="${dx}" y1="${FLOOR}" x2="${dx}" y2="${cy}" stroke="#7d8696" stroke-width="1"/>`;
+    s += `<line x1="${dx - 4}" y1="${cy}" x2="${dx + 4}" y2="${cy}" stroke="#7d8696" stroke-width="1"/>`;
+    s += `<text x="${dx - 6}" y="${Math.max(14, cy - 16)}" fill="#e8ebef" font-size="13" font-weight="700" text-anchor="end">${st.h.toFixed(2).replace(".", ",")} м</text>`;
+    s += `<text x="${(aim[0] + cx) / 2}" y="${FLOOR + 16}" fill="#9aa1ad" font-size="12" text-anchor="middle">${st.d.toFixed(1).replace(".", ",")} м до штанги</text>`;
+    s += `<text x="${VBW - 6}" y="14" fill="#9aa1ad" font-size="11" text-anchor="end">тяни камеру мышкой или пальцем</text>`;
+    svg.innerHTML = s;
+    const p = Math.round(pitch);
+    read.textContent = Math.abs(pitch) < 1 ? "Камера смотрит на штангу ровно, без наклона."
+      : `Камера смотрит ${p > 0 ? "сверху вниз" : "снизу вверх"} под углом ≈${Math.abs(p)}°.`;
+    rh.value = st.h; rd.value = st.d;
+  }
+  let dragging = false;
+  function fromEvent(e) {
+    const r = svg.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width * VBW, y = (e.clientY - r.top) / r.height * VBH;
+    const st = get(), a = AIM[st.exercise] || AIM.squat, aim = P(a.x, a.h);
+    const h = Math.min(LIM.h[1], Math.max(LIM.h[0], (FLOOR - y) / K));
+    const d = Math.min(LIM.d[1], Math.max(LIM.d[0], (x - aim[0]) / K));
+    set(Math.round(h * 20) / 20, Math.round(d * 10) / 10);
+    draw();
+  }
+  svg.addEventListener("pointerdown", (e) => { dragging = true; try { svg.setPointerCapture(e.pointerId); } catch (err) { /* не важно */ } fromEvent(e); e.preventDefault(); });
+  svg.addEventListener("pointermove", (e) => { if (dragging) fromEvent(e); });
+  const end = () => { if (dragging) { dragging = false; onChange && onChange(); } };
+  svg.addEventListener("pointerup", end); svg.addEventListener("pointercancel", end);
+  rh.addEventListener("input", () => { const st = get(); set(+rh.value, st.d); draw(); });
+  rd.addEventListener("input", () => { const st = get(); set(st.h, +rd.value); draw(); });
+  rh.addEventListener("change", () => onChange && onChange());
+  rd.addEventListener("change", () => onChange && onChange());
+  draw();
+  return { draw, pitchOf };
+};
+window.BPCamScene.AIM = AIM;
+})();
+
+</script>
+<script>
 /* BarPath — интерфейс страницы */
 (function () {
 "use strict";
@@ -3198,9 +3332,8 @@ function alertBox(msg) { toast("Ошибка: " + msg, 6000); }
 async function start() {
   S.plateMM = parseFloat($("#plateMM").value) || 450;
   S.lens = parseFloat($("#lens").value) || 26;
-  S.camWhere = $("#camWhere").value;
   S.anglesMode = $("#anglesMode").value;
-  S.roll = 0; S.vertLine = null; S.camManual = null;
+  S.roll = 0; S.vertLine = null; S.camExact = null;
   show("s-load");
   $("#loadTitle").textContent = "Читаю видео…";
   await readVideo(S.file, p => { $("#loadBar").style.width = (p * 100).toFixed(1) + "%"; });
@@ -3449,22 +3582,65 @@ function estimateCamera() {
   const ells = tr.ellipses.map(e => ({ cx: e.cx * sc, cy: e.cy * sc, a: e.a * sc, b: e.b * sc, minorAngle: e.minorAngle }));
   let roll = 0, est = null;
   for (let it = 0; it < 3; it++) {
-    est = BP.estimateCamera(ells, S.W, S.H, focal(), roll, S.camWhere);
+    est = BP.estimateCamera(ells, S.W, S.H, focal(), roll, "auto");
     if (!S.vertLine) break;
     roll = BP.rollFromVertical(S.vertLine[0], S.vertLine[1], S.W, S.H, focal(), est ? est.pitch : 0, est ? est.yaw : 0);
   }
-  S.camAuto = { pitch: est ? est.pitch : 0, yaw: est ? est.yaw : 0, roll, est };
-  if (!S.camManual) S.cam = Object.assign({}, S.camAuto, { mode: "auto" });
+  S.camAuto = { pitch: est ? est.pitch : 0, yaw: est ? est.yaw : 0, roll, est, mode: "auto" };
+}
+function manualPitch() {
+  const a = window.BPCamScene.AIM[S.exercise];
+  return Math.atan2(S.camSetup.h - a.h, S.camSetup.d) * 180 / Math.PI;
+}
+/** Итоговые углы камеры по выбранному режиму. */
+function currentCam() {
+  if (S.camMode === "off") return { pitch: 0, yaw: 0, roll: 0, mode: "off" };
+  if (S.camMode === "exact" && S.camExact) return Object.assign({ mode: "exact" }, S.camExact);
+  if (S.camMode === "auto") return Object.assign({}, S.camAuto);
+  const pitch = manualPitch();
+  const roll = S.vertLine ? BP.rollFromVertical(S.vertLine[0], S.vertLine[1], S.W, S.H, focal(), pitch, 0) : 0;
+  return { pitch, yaw: 0, roll, mode: "manual" };
 }
 function camText() {
   const c = S.cam;
   if (c.mode === "off") return "без поправки";
   const parts = [];
+  if (c.mode === "manual") parts.push(`на высоте ${S.camSetup.h.toFixed(2).replace(".", ",")} м, в ${S.camSetup.d.toFixed(1).replace(".", ",")} м от штанги`);
   parts.push(Math.abs(c.pitch) < 1 ? "наклона нет" : `наклон ${Math.abs(c.pitch).toFixed(0)}° ${c.pitch > 0 ? "вниз" : "вверх"}`);
-  parts.push(Math.abs(c.yaw) < 1 ? "смотрит строго сбоку" : `повёрнута вбок на ${Math.abs(c.yaw).toFixed(0)}°`);
+  if (c.mode !== "manual") parts.push(Math.abs(c.yaw) < 1 ? "смотрит строго сбоку" : `повёрнута вбок на ${Math.abs(c.yaw).toFixed(0)}°`);
   if (Math.abs(c.roll) >= 0.5) parts.push(`завал ${c.roll.toFixed(1)}°`);
-  return parts.join(", ") + (c.mode === "auto" ? " (определено по форме блина)" : " (задано вручную)");
+  return parts.join(", ") + ({ auto: " (определено по форме блина)", manual: " (задано на схеме)", exact: " (углы заданы вручную)" }[c.mode] || "");
 }
+
+// --- переключатель «Вручную / Автоматически» и схема с камерой
+S.camMode = "manual";
+S.camSetup = { h: 1.2, d: 3.0, touched: false };          // пока не трогали — камера на уровне штанги
+try { const v = JSON.parse(localStorage.getItem("barpath:cam") || "null"); if (v && v.h && v.d) S.camSetup = Object.assign(v, { touched: true }); } catch (e) { /* ок */ }
+function levelDefault() { if (!S.camSetup.touched) S.camSetup.h = window.BPCamScene.AIM[S.exercise].h; }
+function saveCamSetup() { try { localStorage.setItem("barpath:cam", JSON.stringify(S.camSetup)); } catch (e) { /* ок */ } }
+const camGet = () => ({ exercise: S.exercise, h: S.camSetup.h, d: S.camSetup.d });
+const camSet = (h, d) => { S.camSetup = { h, d, touched: true }; saveCamSetup(); };
+const sceneStart = window.BPCamScene($("#camSceneStart"), camGet, camSet, null);
+let sceneRes = null;
+function syncCamUI() {
+  document.querySelectorAll(".camseg").forEach(seg => {
+    const mode = S.camMode === "auto" ? "auto" : "manual";
+    for (const b of seg.children) b.classList.toggle("on", b.dataset.v === mode && (S.camMode === "manual" || S.camMode === "auto"));
+    const card = seg.parentElement;
+    card.querySelector(".cammanual").classList.toggle("hidden", S.camMode !== "manual");
+    const ab = card.querySelector(".camautobox"); if (ab) ab.classList.toggle("hidden", S.camMode !== "auto");
+  });
+  sceneStart.draw();
+  if (sceneRes) sceneRes.draw();
+}
+document.querySelectorAll(".camseg").forEach(seg => seg.addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  S.camMode = b.dataset.v;
+  syncCamUI();
+  if (seg.dataset.target === "result" && S.res) recalc();
+}));
+$("#exSeg").addEventListener("click", () => { levelDefault(); sceneStart.draw(); });
+levelDefault(); sceneStart.draw();
 
 // ------------------------------------------------------------ шаг «точки»
 function edKey() { return "barpath:" + [S.file.name, S.file.size, S.exercise, S.W, S.H, S.n].join("|"); }
@@ -3872,6 +4048,7 @@ async function analyzeAndShow() {
   startVideoRender();
 }
 function computeResult() {
+  S.cam = currentCam();
   const tr = S.trackRes, sc = S.sc, c = S.cam;
   const rect = c.mode === "off" ? null : BP.cameraRectifier(S.W, S.H, c.pitch, c.yaw, c.roll, focal());
   const edges = tr.ellipses.filter((_, k) => k % Math.max(1, Math.floor(tr.ellipses.length / 40)) === 0)
@@ -3888,9 +4065,11 @@ async function renderResult() {
   $("#sumText").textContent = S.summary;
   $("#camInfo").textContent = "Камера: " + camText() + ".";
   const est = S.camAuto.est;
-  if (est && S.cam.mode === "auto" && est.alt && Math.hypot(est.alt.pitch - S.cam.pitch, est.alt.yaw - S.cam.yaw) > 8)
-    $("#camInfo").textContent += ` Если камера на самом деле стояла иначе, выбери ниже, как она стояла.`;
-  $("#camWhere2").value = S.camWhere;
+  if (S.cam.mode === "auto" && est && est.ambiguous) $("#camInfo").textContent += " По форме блина наклон определился неуверенно — если камера стояла с наклоном, поставь её на схеме («Вручную»).";
+  if (S.cam.mode === "auto" && !est) $("#camInfo").textContent += " Блин в кадре слишком мелкий или нечёткий, чтобы определить наклон, — поставь камеру на схеме («Вручную»).";
+  if (!sceneRes) sceneRes = window.BPCamScene($("#camSceneRes"), camGet, camSet, () => { $("#camRecalc").classList.remove("hidden"); });
+  $("#camRecalc").classList.add("hidden");
+  syncCamUI();
   $("#camPitch").value = S.cam.pitch.toFixed(1); $("#camYaw").value = S.cam.yaw.toFixed(1); $("#camRoll").value = S.cam.roll.toFixed(1);
   const cv = drawReport(S.res);
   S.reportBlob = await new Promise(r => cv.toBlob(r, "image/png"));
@@ -3910,17 +4089,9 @@ function readCamInputs() {
   return { pitch: parseFloat($("#camPitch").value) || 0, yaw: parseFloat($("#camYaw").value) || 0, roll: parseFloat($("#camRoll").value) || 0 };
 }
 async function recalc() { stopVideoRender(); computeResult(); await renderResult(); startVideoRender(); }
-$("#camApply").onclick = () => { S.camManual = readCamInputs(); S.cam = Object.assign({ mode: "manual" }, S.camManual); recalc(); };
-$("#camAuto").onclick = () => { S.camManual = null; estimateCamera(); S.cam = Object.assign({}, S.camAuto, { mode: "auto" }); recalc(); };
-$("#camWhere2").onchange = () => {
-  S.camWhere = $("#camWhere2").value; $("#camWhere").value = S.camWhere;
-  S.camManual = null; estimateCamera(); S.cam = Object.assign({}, S.camAuto, { mode: "auto" }); recalc();
-};
-$("#camOff").onclick = () => { S.camManual = { pitch: 0, yaw: 0, roll: 0 }; S.cam = { pitch: 0, yaw: 0, roll: 0, mode: "off" }; recalc(); };
-$("#hCalc").onclick = () => {
-  const dh = (parseFloat($("#hDiff").value) || 0) / 100, d = parseFloat($("#hDist").value) || 0;
-  if (d > 0) $("#camPitch").value = (Math.atan2(dh, d) * 180 / Math.PI).toFixed(1);
-};
+$("#camApply").onclick = () => { S.camExact = readCamInputs(); S.camMode = "exact"; syncCamUI(); recalc(); };
+$("#camOff").onclick = () => { S.camMode = "off"; syncCamUI(); recalc(); };
+$("#camRecalc").onclick = () => { S.camMode = "manual"; syncCamUI(); recalc(); };
 
 // ------------------------------------------------------------ картинка-отчёт
 function niceStep(range, n) {
