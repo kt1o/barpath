@@ -108,9 +108,6 @@ pre{white-space:pre-wrap;font:13px/1.5 ui-monospace,Consolas,monospace;margin:0;
     <h2>3. Настройки</h2>
     <div class="row" style="gap:18px">
       <label class="f">Диаметр крайнего блина, мм<input type="number" id="plateMM" value="450" min="100" max="600" step="1"></label>
-      <label class="f">Углы в суставах
-        <select id="anglesMode"><option value="manual">ставлю точки сам</option><option value="none">не считать</option></select>
-      </label>
       <label class="f">Камера телефона
         <select id="lens"><option value="26">основная (1×)</option><option value="13">широкая (0,5×)</option><option value="52">2×</option><option value="77">3×</option></select>
       </label>
@@ -125,6 +122,11 @@ pre{white-space:pre-wrap;font:13px/1.5 ui-monospace,Consolas,monospace;margin:0;
       <div id="camSceneStart" class="camscene"></div>
     </div>
     <div class="camautobox mut small hidden" style="margin-top:12px">Программа сама определит наклон и поворот камеры по тому, насколько блин в кадре похож на овал. Лучше всего работает, когда блин крупный и чёткий. Если результат покажется странным, на экране итога можно переключиться на «Вручную».</div>
+  </div>
+  <div class="card">
+    <h2>5. Точки суставов (для углов)</h2>
+    <div class="seg" id="ptSeg"><button data-v="auto" class="on">Автоматически</button><button data-v="manual">Вручную</button><button data-v="none">Не считать углы</button></div>
+    <p class="mut small" id="ptSegNote" style="margin:10px 0 0"></p>
   </div>
   <button class="pri" id="startBtn" disabled style="width:100%;padding:14px">Начать</button>
 </section>
@@ -172,6 +174,7 @@ pre{white-space:pre-wrap;font:13px/1.5 ui-monospace,Consolas,monospace;margin:0;
     </div>
     <div class="panel">
       <div class="row" style="justify-content:space-between"><h3>Разметка точек</h3><span class="mut small" id="edFrame"></span></div>
+      <div class="seg" id="edModeSeg"><button data-v="auto">Автоматически</button><button data-v="manual">Вручную</button></div>
       <div class="navb"><button id="bB10">−10</button><button id="bB1">◀</button><button id="bPlay">▶</button><button id="bF1">▶︎|</button><button id="bF10">+10</button></div>
       <div class="pts" id="ptList"></div>
       <div class="note small" id="ptHint"></div>
@@ -180,8 +183,8 @@ pre{white-space:pre-wrap;font:13px/1.5 ui-monospace,Consolas,monospace;margin:0;
       <div class="note warn small hidden" id="edMsg"></div>
       <button class="ok" id="edDone">Готово — считать</button>
       <details><summary>Как размечать</summary><ul>
-        <li>Нажми на видео — поставится выбранная точка. Сначала поставь все точки на первом кадре.</li>
-        <li>Программа сама ведёт точки по всему видео. Пролистай и, где точка съехала, перетащи её — ведение пересчитается.</li>
+        <li>«Автоматически»: модель сама ставит точки на каждом кадре. Где точка стоит не там — перетащи её, правка плавно распространится на соседние кадры.</li>
+        <li>«Вручную»: нажми на видео — поставится выбранная точка. Сначала поставь все точки на первом кадре, дальше программа ведёт их сама; где съехало — перетащи.</li>
         <li>Обычно хватает поправить низ и верх каждого повтора.</li>
         <li>■ — твоя точка, ● — дотянута программой. Цветные отметки на полосе — кадры с твоими правками.</li>
         <li>Клавиши: A/D или ←/→ — кадр, Q/E — ±10, пробел — пуск, 1–4 — выбрать точку, X — убрать правку, Enter — готово.</li>
@@ -3255,6 +3258,106 @@ window.BPCamScene.AIM = AIM;
 
 </script>
 <script>
+/* BarPath — автоматическая расстановка точек моделью позы MediaPipe (файлы модели лежат рядом со страницей) */
+(function () {
+"use strict";
+const SIDE = {
+  left: { shoulder: 11, elbow: 13, wrist: 15, hip: 23, knee: 25, ankle: 27, ear: 7 },
+  right: { shoulder: 12, elbow: 14, wrist: 16, hip: 24, knee: 26, ankle: 28, ear: 8 },
+};
+let landmarker = null, loading = null;
+
+async function load() {
+  if (landmarker) return landmarker;
+  if (loading) return loading;
+  loading = (async () => {
+    if (location.protocol === "file:") throw new Error("автоматические точки работают на сайте, а не в файле, открытом с диска");
+    const base = new URL(".", location.href);
+    let mod;
+    try { mod = await import(new URL("mp/vision_bundle.mjs", base).href); }
+    catch (e) { throw new Error("не удалось загрузить модель позы (" + e.message + ")"); }
+    const fileset = await mod.FilesetResolver.forVisionTasks(new URL("mp/wasm", base).href);
+    const opts = (delegate) => ({
+      baseOptions: { modelAssetPath: new URL("models/pose_landmarker_full.task", base).href, delegate },
+      runningMode: "VIDEO", numPoses: 1,
+      minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5,
+    });
+    try { landmarker = await mod.PoseLandmarker.createFromOptions(fileset, opts("GPU")); }
+    catch (e) { landmarker = await mod.PoseLandmarker.createFromOptions(fileset, opts("CPU")); }
+    return landmarker;
+  })();
+  try { return await loading; } catch (e) { loading = null; throw e; }
+}
+
+/**
+ * Прогоняет модель по всем кадрам. getBitmap(i) → ImageBitmap, times[i] в секундах.
+ * names — точки упражнения (torso/hip/knee/ankle или shoulder/elbow/wrist).
+ * Возвращает {track: n×P×[x,y] (NaN где не видно), side, found} в пикселях кадра W×H.
+ */
+async function run(names, n, getBitmap, times, W, H, onProg, shouldStop) {
+  const lm = await load();
+  const raw = new Array(n).fill(null);
+  let last = performance.now(), lastTs = -1;
+  for (let i = 0; i < n; i++) {
+    const bmp = await getBitmap(i);
+    let ts = Math.round(times[i] * 1000);
+    if (ts <= lastTs) ts = lastTs + 1;
+    lastTs = ts;
+    const r = lm.detectForVideo(bmp, ts);
+    if (r && r.landmarks && r.landmarks.length) raw[i] = r.landmarks[0].map(p => [p.x * W, p.y * H, p.visibility == null ? 1 : p.visibility]);
+    if (performance.now() - last > 40) {
+      last = performance.now();
+      onProg && onProg((i + 1) / n);
+      await new Promise(r2 => setTimeout(r2, 0));
+      if (shouldStop && shouldStop()) return null;
+    }
+  }
+  // сторона, повёрнутая к камере, — где суставы виднее
+  const need = names.map(nm => (nm === "torso" ? "shoulder" : nm));
+  const score = {};
+  for (const side of ["left", "right"]) {
+    let s = 0;
+    for (const f of raw) if (f) for (const j of need) s += f[SIDE[side][j]][2];
+    score[side] = s;
+  }
+  const side = score.left >= score.right ? "left" : "right";
+  const track = Array.from({ length: n }, () => names.map(() => [NaN, NaN]));
+  let found = 0;
+  for (let i = 0; i < n; i++) {
+    const f = raw[i]; if (!f) continue;
+    found++;
+    names.forEach((nm, k) => {
+      let p;
+      if (nm === "torso") {               // верх корпуса: чуть выше плечевого сустава, к шее
+        const sh = f[SIDE[side].shoulder], ear = f[SIDE[side].ear];
+        p = [sh[0] + 0.25 * (ear[0] - sh[0]), sh[1] + 0.25 * (ear[1] - sh[1]), Math.min(sh[2], 1)];
+      } else p = f[SIDE[side][nm]];
+      if (p[2] >= 0.4) track[i][k] = [p[0], p[1]];
+    });
+  }
+  // короткие пропуски — заполняем, длинные оставляем
+  names.forEach((_, k) => {
+    for (const c of [0, 1]) {
+      let i = 0;
+      while (i < n) {
+        if (Number.isFinite(track[i][k][c])) { i++; continue; }
+        let j = i; while (j < n && !Number.isFinite(track[j][k][c])) j++;
+        const a = i - 1, b = j;
+        if (a >= 0 && b < n && j - i <= 15) for (let q = i; q < j; q++) track[q][k][c] = track[a][k][c] + (track[b][k][c] - track[a][k][c]) * (q - a) / (b - a);
+        else if (a < 0 && b < n && j - i <= 15) for (let q = i; q < j; q++) track[q][k][c] = track[b][k][c];
+        else if (b >= n && a >= 0 && j - i <= 15) for (let q = i; q < j; q++) track[q][k][c] = track[a][k][c];
+        i = j;
+      }
+    }
+  });
+  return { track, side, found };
+}
+
+window.BPPose = { load, run };
+})();
+
+</script>
+<script>
 /* BarPath — интерфейс страницы */
 (function () {
 "use strict";
@@ -3317,6 +3420,18 @@ $("#exSeg").addEventListener("click", (e) => {
   for (const x of $("#exSeg").children) x.classList.toggle("on", x === b);
   S.exercise = b.dataset.v;
 });
+S.pointsMode = "auto";
+const PT_NOTE = {
+  auto: "Модель сама расставит точки на каждом кадре. Где ошибётся — перетащишь точку, правка распространится на соседние кадры.",
+  manual: "Ставишь точки сам на первом кадре, программа ведёт их по видео, где съехало — поправляешь.",
+  none: "Будут только траектория и скорость штанги, без углов.",
+};
+function syncPtSeg() {
+  for (const b of $("#ptSeg").children) b.classList.toggle("on", b.dataset.v === S.pointsMode);
+  $("#ptSegNote").textContent = PT_NOTE[S.pointsMode];
+}
+$("#ptSeg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; S.pointsMode = b.dataset.v; syncPtSeg(); });
+syncPtSeg();
 $("#fileIn").addEventListener("change", () => {
   const f = $("#fileIn").files[0];
   if (!f) return;
@@ -3332,7 +3447,7 @@ function alertBox(msg) { toast("Ошибка: " + msg, 6000); }
 async function start() {
   S.plateMM = parseFloat($("#plateMM").value) || 450;
   S.lens = parseFloat($("#lens").value) || 26;
-  S.anglesMode = $("#anglesMode").value;
+  S.anglesMode = S.pointsMode === "none" ? "none" : "manual";
   S.roll = 0; S.vertLine = null; S.camExact = null;
   show("s-load");
   $("#loadTitle").textContent = "Читаю видео…";
@@ -3375,7 +3490,6 @@ async function readVideo(file, prog) {
     let ts = Math.min(1, 640 / Math.max(W, H), Math.sqrt(200e6 / est / (W * H)));
     ts = Math.max(ts, Math.min(1, 360 / Math.max(W, H)));
     const tw = Math.round(W * ts), th = Math.round(H * ts);
-    for (const b of bmpCache.values()) b.then(x => x.close && x.close()).catch(() => {});
     bmpCache.clear();
     Object.assign(S, { W, H, tw, th, sc: W / tw, frames: [], gray: [], trackRes: null, res: null });
     const cf = document.createElement("canvas"); cf.width = W; cf.height = H;
@@ -3442,11 +3556,7 @@ async function frameBitmap(i) {
   if (bmpCache.has(i)) return bmpCache.get(i);
   const p = createImageBitmap(S.frames[i].jpg);
   bmpCache.set(i, p);
-  if (bmpCache.size > 12) {
-    const k = bmpCache.keys().next().value;
-    const old = bmpCache.get(k); bmpCache.delete(k);
-    old.then(b => b.close && b.close()).catch(() => {});
-  }
+  if (bmpCache.size > 12) bmpCache.delete(bmpCache.keys().next().value);   // не закрываем: картинка может быть ещё на экране
   return p;
 }
 
@@ -3653,8 +3763,10 @@ async function pointsScreen() {
     cur: ED.cur || 0, sel: 0, drag: null, busy: false, playing: false, todo: [], scrub: false,
   });
   const P = ED.names.length;
+  ED.mode = S.pointsMode === "manual" ? "manual" : "auto";
   if (!ED.anchors || ED.forFile !== edKey()) {
     ED.forFile = edKey();
+    ED.auto = null;
     ED.anchors = Array.from({ length: P }, () => new Map());
     ED.track = Array.from({ length: S.n }, () => Array.from({ length: P }, () => [NaN, NaN]));
     ED.cur = 0;
@@ -3677,10 +3789,75 @@ async function pointsScreen() {
   edBuildList();
   ED.stage.layout();
   await edGoto(ED.cur, true);
+  edSyncModeSeg();
+  if (ED.mode === "auto" && !ED.auto) { await edRunPose(); return; }
+  if (ED.mode === "auto") { ED.todo = ED.names.map((_, k) => [k, null]); }
   if (ED.todo.length && edAllSet()) edRunJob();
 }
-function edNextUnset() { for (let k = 0; k < ED.names.length; k++) if (!ED.anchors[k].size) return k; return ED.sel || 0; }
-function edAllSet() { return ED.anchors.every(a => a.size > 0); }
+function edSyncModeSeg() { for (const b of $("#edModeSeg").children) b.classList.toggle("on", b.dataset.v === ED.mode); }
+$("#edModeSeg").addEventListener("click", async (e) => {
+  const b = e.target.closest("button"); if (!b || ED.busy || b.dataset.v === ED.mode) return;
+  ED.mode = b.dataset.v; S.pointsMode = ED.mode; syncPtSeg(); edSyncModeSeg();
+  if (ED.mode === "auto" && !ED.auto) { await edRunPose(); return; }
+  ED.todo = ED.names.map((_, k) => [k, null]);
+  if (ED.mode === "manual") {           // без своих точек вручную вести нечего — такие точки нужно поставить
+    ED.names.forEach((_, k) => { if (!ED.anchors[k].size) for (const f of ED.track) f[k] = [NaN, NaN]; });
+    ED.todo = ED.todo.filter(([k]) => ED.anchors[k].size);
+    ED.sel = edNextUnset();
+    if (!edAllSet()) edMsg("В ручном режиме поставь все точки на кадре — дальше программа поведёт их сама.");
+  }
+  edRunJob(); edDraw(); edPanel(); edDrawTl();
+});
+async function edRunPose() {
+  ED.busy = true;
+  $("#edBusyText").textContent = "Расставляю точки автоматически… (первый раз — загрузка модели)";
+  $("#edBusyBar").style.width = "0%"; $("#edBusy").classList.remove("hidden"); edPanel();
+  try {
+    const r = await window.BPPose.run(ED.names, S.n, frameBitmap, S.frames.map(f => f.t), S.W, S.H,
+      p => { $("#edBusyText").textContent = "Расставляю точки автоматически…"; $("#edBusyBar").style.width = (p * 100).toFixed(0) + "%"; });
+    if (!r || r.found < 0.2 * S.n) throw new Error(r ? "модель почти не нашла человека в кадре" : "остановлено");
+    ED.auto = r.track;
+    ED.todo = ED.names.map((_, k) => [k, null]);
+    edMsg(r.found < 0.8 * S.n ? `Человек найден на ${r.found} из ${S.n} кадров — проверь точки там, где его не было видно.` : "");
+  } catch (err) {
+    console.error(err);
+    ED.mode = "manual"; S.pointsMode = "manual"; syncPtSeg(); edSyncModeSeg();
+    edMsg("Автоматически не получилось: " + err.message + ". Поставь точки вручную.");
+    ED.todo = ED.names.map((_, k) => [k, null]).filter(([k]) => ED.anchors[k].size);
+  } finally {
+    ED.busy = false; $("#edBusy").classList.add("hidden");
+  }
+  ED.sel = edNextUnset();
+  if (ED.todo.length) await edRunJob();
+  edDraw(); edPanel(); edDrawTl();
+}
+/** Авто-режим: точка = модель + твоя поправка (у правок полностью, к соседним кадрам плавно сходит на нет за ~1 с). */
+function edAutoColumn(k) {
+  const A = [...ED.anchors[k].entries()].sort((a, b) => a[0] - b[0]);
+  const fade = Math.max(5, Math.round(S.fps));
+  const off = A.map(([f, p]) => { const m = ED.auto[f][k]; return [f, Number.isFinite(m[0]) ? [p[0] - m[0], p[1] - m[1]] : [0, 0], p]; });
+  let j = 0;
+  for (let f = 0; f < S.n; f++) {
+    const m = ED.auto[f][k];
+    while (j < off.length && off[j][0] < f) j++;
+    const nx = off[j], pv = j > 0 ? off[j - 1] : null;
+    let o = [0, 0];
+    if (nx && nx[0] === f) { ED.track[f][k] = [nx[2][0], nx[2][1]]; continue; }
+    if (pv && nx) { const w = (f - pv[0]) / (nx[0] - pv[0]); o = [pv[1][0] * (1 - w) + nx[1][0] * w, pv[1][1] * (1 - w) + nx[1][1] * w]; }
+    else if (pv) { const w = Math.max(0, 1 - (f - pv[0]) / fade); o = [pv[1][0] * w, pv[1][1] * w]; }
+    else if (nx) { const w = Math.max(0, 1 - (nx[0] - f) / fade); o = [nx[1][0] * w, nx[1][1] * w]; }
+    ED.track[f][k] = Number.isFinite(m[0]) ? [m[0] + o[0], m[1] + o[1]] : [NaN, NaN];
+  }
+}
+function edNextUnset() {
+  if (ED.mode === "auto" && ED.auto) return ED.sel || 0;
+  for (let k = 0; k < ED.names.length; k++) if (!ED.anchors[k].size) return k;
+  return ED.sel || 0;
+}
+function edAllSet() {
+  if (ED.mode === "auto" && ED.auto) return ED.names.every((_, k) => ED.auto.some(f => Number.isFinite(f[k][0])) || ED.anchors[k].size > 0);
+  return ED.anchors.every(a => a.size > 0);
+}
 function edMsg(t) { const el = $("#edMsg"); el.textContent = t || ""; el.classList.toggle("hidden", !t); }
 function edBuildList() {
   const box = $("#ptList"); box.innerHTML = "";
@@ -3700,8 +3877,10 @@ function edPanel() {
   [...$("#ptList").children].forEach((row, k) => {
     row.classList.toggle("sel", k === ED.sel);
     const st = row.querySelector(".st"), na = ED.anchors[k].size;
-    st.textContent = na ? `правок: ${na}${ED.anchors[k].has(ED.cur) ? " · тут ■" : ""}` : "не поставлена";
-    st.classList.toggle("no", !na);
+    const autoOk = ED.mode === "auto" && ED.auto && ED.auto.some(f => Number.isFinite(f[k][0]));
+    st.textContent = autoOk ? (na ? `авто + правок: ${na}${ED.anchors[k].has(ED.cur) ? " · тут ■" : ""}` : "авто")
+      : (na ? `правок: ${na}${ED.anchors[k].has(ED.cur) ? " · тут ■" : ""}` : "не поставлена");
+    st.classList.toggle("no", !na && !autoOk);
   });
   const nm = ED.names[ED.sel];
   $("#ptHint").innerHTML = "";
@@ -3710,7 +3889,8 @@ function edPanel() {
   const pc = ED.track[ED.cur][ED.sel];
   if (pc.every(Number.isFinite) && edOnPlate(ED.cur, pc))
     $("#ptHint").append(document.createElement("br"), document.createTextNode("Точка на блине: её не видно, поэтому программа ведёт её вместе со штангой."));
-  $("#bRemove").disabled = ED.busy || !(ED.anchors[ED.sel].has(ED.cur) && ED.anchors[ED.sel].size > 1);
+  $("#bRemove").disabled = ED.busy || !(ED.anchors[ED.sel].has(ED.cur) && (ED.anchors[ED.sel].size > 1 || (ED.mode === "auto" && ED.auto)));
+  for (const b of $("#edModeSeg").children) b.disabled = ED.busy;
   const J = {}; ED.names.forEach((n2, k) => { J[n2] = edPt(ED.cur, k); });
   const A = BP.anglesAt(J, S.exercise), box = $("#angNow"); box.innerHTML = "";
   let any = false;
@@ -3890,7 +4070,7 @@ function edPlace(k, x, y) {
 function edRemove(k) {
   if (ED.busy) return;
   if (!ED.anchors[k].has(ED.cur)) { edMsg(`На этом кадре нет твоей правки точки «${ED.labels[k]}».`); return; }
-  if (ED.anchors[k].size === 1) { edMsg(`Это единственная точка «${ED.labels[k]}» — её можно только передвинуть.`); return; }
+  if (ED.anchors[k].size === 1 && !(ED.mode === "auto" && ED.auto)) { edMsg(`Это единственная точка «${ED.labels[k]}» — её можно только передвинуть.`); return; }
   ED.anchors[k].delete(ED.cur);
   ED.todo.push([k, ED.cur]);
   edSave();
@@ -3962,6 +4142,7 @@ async function edRunJob() {
   ED.todo = [];
   const full = new Set(jobs.filter(([, f]) => f == null).map(([k]) => k));
   const plan = [];
+  if (ED.mode === "auto" && ED.auto) { for (const [k] of jobs) full.add(k); }
   for (const [k, f] of jobs) {
     if (f != null && full.has(k)) continue;
     const segs = edSegments(k, f);
@@ -3990,6 +4171,7 @@ async function edRunJob() {
     const sc = S.sc;
     for (const { k, segs } of plan) {
       const A = ED.anchors[k];
+      if (ED.mode === "auto" && ED.auto) { edAutoColumn(k); continue; }
       for (const [a, b] of segs) {
         // точка на диске блина (верх спины в приседе, кисть в жиме) не видна — её ведём вместе со штангой
         if (edUnderPlate(A, a, b)) {
@@ -4262,25 +4444,84 @@ async function pickEncoder(W, H, fps) {
   ];
   for (const c of cands) {
     const cfg = { codec: c.codec, width: W, height: H, bitrate: br, framerate: fps };
-    if (c.mux === "avc") cfg.avc = { format: "avc" };
+    // Annex B: заголовок потока (SPS/PPS) собираем сами — Safari его не отдаёт
+    if (c.mux === "avc") cfg.avc = { format: "annexb" };
     try { const s = await VideoEncoder.isConfigSupported(cfg); if (s && s.supported) return { cfg, mux: c.mux }; } catch (e) { /* дальше */ }
   }
   return null;
 }
 
+// --- H.264 Annex B → MP4 (длины NAL + avcC)
+const BT709 = { primaries: "bt709", transfer: "bt709", matrix: "bt709", fullRange: false };
+function isAnnexB(b) { return b.length > 4 && b[0] === 0 && b[1] === 0 && (b[2] === 1 || (b[2] === 0 && b[3] === 1)); }
+function splitNals(b) {
+  const out = []; let i = 0, start = -1;
+  while (i + 2 < b.length) {
+    if (b[i] === 0 && b[i + 1] === 0 && b[i + 2] === 1) {
+      if (start >= 0) { let e = i; while (e > start && b[e - 1] === 0) e--; out.push(b.subarray(start, e)); }
+      i += 3; start = i;
+    } else i++;
+  }
+  if (start >= 0 && start < b.length) out.push(b.subarray(start));
+  return out.filter(x => x.length);
+}
+function avcC(sps, pps) {
+  const d = new Uint8Array(11 + sps.length + pps.length); let o = 0;
+  d[o++] = 1; d[o++] = sps[1]; d[o++] = sps[2]; d[o++] = sps[3]; d[o++] = 0xff; d[o++] = 0xe1;
+  d[o++] = sps.length >> 8; d[o++] = sps.length & 255; d.set(sps, o); o += sps.length;
+  d[o++] = 1; d[o++] = pps.length >> 8; d[o++] = pps.length & 255; d.set(pps, o);
+  return d;
+}
+function lengthPrefixed(nals) {
+  const total = nals.reduce((s, x) => s + 4 + x.length, 0), out = new Uint8Array(total); let o = 0;
+  for (const x of nals) { out[o] = x.length >>> 24; out[o + 1] = (x.length >> 16) & 255; out[o + 2] = (x.length >> 8) & 255; out[o + 3] = x.length & 255; out.set(x, o + 4); o += 4 + x.length; }
+  return out;
+}
+
 async function renderVideo(token, prog) {
+  try { return await renderVideoOnce(token, prog, false); }
+  catch (err) {
+    if (token !== renderToken) return null;
+    console.warn("WebCodecs не вышло, пишу через MediaRecorder:", err);
+    if (window.MediaRecorder && HTMLCanvasElement.prototype.captureStream) return await renderVideoOnce(token, prog, true);
+    throw err;
+  }
+}
+
+async function renderVideoOnce(token, prog, forceRecorder) {
   const res = S.res, W = S.W, H = S.H, n = res.n;
   const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
   const c = cv.getContext("2d");
   const trail = document.createElement("canvas"); trail.width = W; trail.height = H;
   const tc = trail.getContext("2d");
   const fps = Math.max(10, Math.min(120, Math.round(S.fps)));
-  const enc = await pickEncoder(W, H, fps);
+  const enc = forceRecorder ? null : await pickEncoder(W, H, fps);
   let encoder = null, muxer = null, recorder = null, chunks = [], stream = null, track = null;
   if (enc) {
     muxer = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: enc.mux, width: W, height: H, frameRate: fps }, fastStart: "in-memory", firstTimestampBehavior: "offset" });
-    let encErr = null;
-    encoder = new VideoEncoder({ output: (ch, meta) => muxer.addVideoChunk(ch, meta), error: e => { encErr = e; } });
+    let encErr = null, first = true, desc = null;
+    const frameDur = Math.round(1e6 / fps);
+    const onChunk = (ch, meta) => {
+      try {
+        const buf = new Uint8Array(ch.byteLength); ch.copyTo(buf);
+        if (enc.mux === "avc" && isAnnexB(buf)) {
+          const nals = splitNals(buf);
+          if (!desc) {
+            const sps = nals.find(x => (x[0] & 31) === 7), pps = nals.find(x => (x[0] & 31) === 8);
+            if (!sps || !pps) throw new Error("в первом кадре нет SPS/PPS");
+            desc = avcC(sps, pps);
+          }
+          const m = first ? { decoderConfig: { codec: enc.cfg.codec, codedWidth: W, codedHeight: H, description: desc, colorSpace: BT709 } } : undefined;
+          muxer.addVideoChunkRaw(lengthPrefixed(nals.filter(x => (x[0] & 31) !== 9)), ch.type, ch.timestamp, ch.duration || frameDur, m);
+        } else {
+          if (first && !(meta && meta.decoderConfig)) throw new Error("кодер не отдал описание потока");
+          if (meta && meta.decoderConfig && !meta.decoderConfig.colorSpace) meta = { decoderConfig: Object.assign({}, meta.decoderConfig, { colorSpace: BT709 }) };
+          muxer.addVideoChunkRaw(buf, ch.type, ch.timestamp, ch.duration || frameDur, meta);
+        }
+        first = false;
+      } catch (e) { encErr = e; }
+    };
+    encoder = new VideoEncoder({ output: onChunk, error: e => { encErr = e; } });
     encoder.configure(enc.cfg);
     renderVideo.err = () => encErr;
   } else if (window.MediaRecorder && cv.captureStream) {
@@ -4347,7 +4588,7 @@ async function renderVideo(token, prog) {
   let lastClean = null;
   const keyEvery = Math.max(1, Math.round(fps * 2));
   for (let i = 0; i < n; i++) {
-    if (token !== renderToken) { try { encoder && encoder.close(); recorder && recorder.stop(); } catch (e) {} return null; }
+    if (token !== renderToken) { try { encoder && encoder.close(); recorder && recorder.stop(); } catch (e) { /* ок */ } return null; }
     const bmp = await frameBitmap(i);
     c.drawImage(bmp, 0, 0, W, H);
     if (i === n - 1) { lastClean = document.createElement("canvas"); lastClean.width = W; lastClean.height = H; }
@@ -4386,7 +4627,9 @@ async function renderVideo(token, prog) {
   }
   prog(1);
   if (encoder) {
-    await encoder.flush(); encoder.close(); muxer.finalize();
+    await encoder.flush();
+    if (renderVideo.err && renderVideo.err()) throw renderVideo.err();
+    encoder.close(); muxer.finalize();
     return { blob: new Blob([muxer.target.buffer], { type: "video/mp4" }), ext: "mp4" };
   }
   await new Promise(r => { recorder.onstop = r; recorder.stop(); });
