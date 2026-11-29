@@ -2605,6 +2605,13 @@ BP.snapFromTap = function (gray, w, h, tx, ty) {
   let pick = best;
   for (const c of refined)
     if (c.r > pick.r * 1.06 && Math.hypot(c.cx - best.cx, c.cy - best.cy) < 0.35 * c.r && c.s >= 0.3 && c.cov >= 0.45 && c.q >= 0.45 * qmax) pick = c;
+  // малый круг, прижатый изнутри к большому (касается его краем), — это кусок обода, а не отдельное кольцо: берём большой
+  { const base = pick; let alt = null;
+    for (const c of refined) {
+      const d = Math.hypot(c.cx - base.cx, c.cy - base.cy);
+      if (c.r > base.r * 1.1 && c.r < 1.3 * base.r && d > 0.2 * c.r && Math.abs(d + base.r - c.r) < 0.18 * c.r && c.s >= 0.6 * base.s && c.cov >= 0.8 && (!alt || c.q > alt.q)) alt = c;
+    }
+    if (alt) pick = alt; }
   if (!pick || pick.s < 0.3) return null;
   const ref = refineCircle(g, w, h, pick.cx, pick.cy, pick.r, 0.88, 1.12);
   if (ref && ref.coverage > 0.5 && Math.hypot(ref.cx - pick.cx, ref.cy - pick.cy) < 0.1 * pick.r && Math.abs(ref.r - pick.r) < 0.08 * pick.r)
@@ -2649,13 +2656,33 @@ BP.trackPlate = async function (frames, w, h, init, onProg, shouldStop) {
     const x = init.cx + dx, y = init.cy + dy;
     if (x >= 0 && y >= 0 && x <= w - 1 && y <= h - 1) { T[i] = bil(g0, w, h, x, y); Tok[i] = 1; }
   });
+  const T0 = Float32Array.from(T), T0ok = Uint8Array.from(Tok);   // самый первый образец — по нему сверяем размер, он не «уплывает»
+  let ang = 0, ca = 1, sa = 0;   // поворот блина вокруг грифа (гриф крутится в руках) — образец поворачиваем вместе с ним
+  const setAng = (a) => { ang = a; ca = Math.cos(a); sa = Math.sin(a); };
   let sc = 1;           // размер блина относительно образца: меняется, когда блин ближе/дальше от камеры
-  function ncc(g, cx, cy, idx, scl) {
+  function ncc0(g, cx, cy, idx, k) {
+    let n0 = 0, sI = 0, sT = 0, sII = 0, sTT = 0, sIT = 0;
+    for (const i of idx) {
+      if (!T0ok[i]) continue;
+      const ox = offs[i][0], oy = offs[i][1];
+      const x = cx + k * (ca * ox - sa * oy), y = cy + k * (sa * ox + ca * oy);
+      if (x < 0 || y < 0 || x > w - 1 || y > h - 1) continue;
+      const I = bil(g, w, h, x, y), t = T0[i];
+      n0++; sI += I; sT += t; sII += I * I; sTT += t * t; sIT += I * t;
+    }
+    if (n0 < 0.35 * idx.length) return -1;
+    const cov = sIT - sI * sT / n0, vI = sII - sI * sI / n0, vT = sTT - sT * sT / n0;
+    if (vI <= 1e-6 || vT <= 1e-6) return -1;
+    return cov / Math.sqrt(vI * vT);
+  }
+  function ncc(g, cx, cy, idx, scl, a) {
     const k = scl || sc;
+    const c1 = a == null ? ca : Math.cos(a), s1 = a == null ? sa : Math.sin(a);
     let n0 = 0, sI = 0, sT = 0, sII = 0, sTT = 0, sIT = 0;
     for (const i of idx) {
       if (!Tok[i]) continue;
-      const x = cx + k * offs[i][0], y = cy + k * offs[i][1];
+      const ox = offs[i][0], oy = offs[i][1];
+      const x = cx + k * (c1 * ox - s1 * oy), y = cy + k * (s1 * ox + c1 * oy);
       if (x < 0 || y < 0 || x > w - 1 || y > h - 1) continue;
       const I = bil(g, w, h, x, y), t = T[i];
       n0++; sI += I; sT += t; sII += I * I; sTT += t * t; sIT += I * t;
@@ -2692,28 +2719,69 @@ BP.trackPlate = async function (frames, w, h, init, onProg, shouldStop) {
       const ox = sub(ncc(g, fx - 1, fy, fineIdx), fb, ncc(g, fx + 1, fy, fineIdx));
       const oy = sub(ncc(g, fx, fy - 1, fineIdx), fb, ncc(g, fx, fy + 1, fineIdx));
       fx += Math.max(-0.5, Math.min(0.5, ox)); fy += Math.max(-0.5, Math.min(0.5, oy));
+      // поворот: пробуем чуть повернуть образец; если лучше — доворачиваем и уточняем положение
+      if (fb > 0.3) {
+        const da = 0.035;
+        let ba = ang, bv = ncc(g, fx, fy, fineIdx);
+        for (const a of [ang - 2 * da, ang - da, ang + da, ang + 2 * da]) { const v = ncc(g, fx, fy, fineIdx, null, a); if (v > bv + 0.003) { bv = v; ba = a; } }
+        if (ba !== ang) {
+          setAng(ba);
+          let b3 = bv, x3 = fx, y3 = fy;
+          for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { if (!dx && !dy) continue; const v = ncc(g, fx + dx, fy + dy, fineIdx); if (v > b3) { b3 = v; x3 = fx + dx; y3 = fy + dy; } }
+          fx = x3; fy = y3; fb = Math.max(fb, b3);
+        }
+      }
       // обод виден — центр и размер берём по нему (геометрия надёжнее картинки); не нашли по картинке — ищем по ободу
+      // потеряли — ищем шире (рывок штанги, снятие со стоек, рука страхующего)
+      if (fb < 0.5) {
+        const R2 = 2.5 * rc; let b2 = -2, x2 = px, y2 = py;
+        for (let dy = -R2; dy <= R2; dy += coarse) for (let dx = -R2; dx <= R2; dx += coarse) {
+          const v = ncc(g, px + dx, py + dy, coarseIdx);
+          if (v > b2) { b2 = v; x2 = px + dx; y2 = py + dy; }
+        }
+        let f2 = -2, fx2 = x2, fy2 = y2;
+        for (let dy = -coarse; dy <= coarse; dy += 1) for (let dx = -coarse; dx <= coarse; dx += 1) {
+          const v = ncc(g, x2 + dx, y2 + dy, fineIdx);
+          if (v > f2) { f2 = v; fx2 = x2 + dx; fy2 = y2 + dy; }
+        }
+        if (f2 > Math.max(fb, 0.55)) { fb = f2; fx = fx2; fy = fy2; }
+      }
       let have = fb >= 0.5;
+      if (BP.debug) (BP.trackDbg = BP.trackDbg || []).push([i, +fb.toFixed(2), +sc.toFixed(3), +(ang * 57.3).toFixed(1), +(fx - px).toFixed(1), +(fy - py).toFixed(1), +R.toFixed(1)]);
       {
         const rr = r0 * sc, bx0 = have ? fx : px, by0 = have ? fy : py;
         const rim = refineCircle(g, w, h, bx0, by0, rr, 0.8, 1.25);
-        if (rim && rim.coverage > 0.6 && Math.hypot(rim.cx - bx0, rim.cy - by0) < (have ? 0.3 : 0.5) * rr && rim.r > 0.82 * rr && rim.r < 1.22 * rr) {
+        const okR = have ? (rim && rim.r > 0.82 * rr && rim.r < 1.22 * rr) : (rim && rim.r > 0.9 * rr && rim.r < 1.1 * rr);
+        if (rim && okR && rim.coverage > (have ? 0.6 : 0.75) && Math.hypot(rim.cx - bx0, rim.cy - by0) < (have ? 0.3 : 0.35) * rr) {
           if (have) { fx = 0.8 * rim.cx + 0.2 * fx; fy = 0.8 * rim.cy + 0.2 * fy; } else { fx = rim.cx; fy = rim.cy; }
-          // размер — по длинной оси овала: под углом блин сжат только поперёк, длинная ось — его настоящий радиус
-          let rr2 = rim.r;
-          const inside = rim.cx - 1.05 * rim.r > 0 && rim.cy - 1.05 * rim.r > 0 && rim.cx + 1.05 * rim.r < w - 1 && rim.cy + 1.05 * rim.r < h - 1;
-          if (rim.coverage > 0.85 && inside) { const el = fitEllipse(rim.edges.px, rim.edges.py); if (el && el.b / el.a > 0.6 && Math.abs(el.a - rim.r) < 0.15 * rim.r) rr2 = el.a; }
-          const target = Math.max(0.97 * sc, Math.min(1.03 * sc, rr2 / r0));     // не больше 3% за кадр
-          sc = 0.6 * sc + 0.4 * target;
           have = true;
         }
+      }
+      // размер — сверяем с самым первым образцом: какой масштаб ложится лучше (край блина часто путается с фоном, картинка — нет)
+      // и с ободом: меняем размер, только когда и картинка, и край согласны, куда менять
+      if (have && fb >= 0.6) {
+        const a = ncc0(g, fx, fy, fineIdx, sc * 0.98), b0 = ncc0(g, fx, fy, fineIdx, sc), c = ncc0(g, fx, fy, fineIdx, sc * 1.02);
+        const dirT = a > b0 + 0.002 && a >= c ? -1 : c > b0 + 0.002 && c > a ? 1 : 0;
+        const rim2 = refineCircle(g, w, h, fx, fy, r0 * sc, 0.9, 1.1);
+        let dirR = 0;
+        if (rim2 && rim2.coverage > 0.7 && Math.hypot(rim2.cx - fx, rim2.cy - fy) < 0.15 * r0 * sc) {
+          // размер — по длинной оси овала: под углом блин сжат только поперёк, длинная ось — его настоящий радиус
+          let rr2 = rim2.r;
+          const inside = rim2.cx - 1.05 * rim2.r > 0 && rim2.cy - 1.05 * rim2.r > 0 && rim2.cx + 1.05 * rim2.r < w - 1 && rim2.cy + 1.05 * rim2.r < h - 1;
+          if (rim2.coverage > 0.85 && inside) { const el = fitEllipse(rim2.edges.px, rim2.edges.py); if (el && el.b / el.a > 0.6 && Math.abs(el.a - rim2.r) < 0.15 * rim2.r) rr2 = el.a; }
+          if (Math.abs(rr2 / (r0 * sc) - 1) > 0.005) dirR = Math.sign(rr2 - r0 * sc);
+        }
+        // край ведёт, картинка может только запретить (если явно против); без края — только если картинка уверена
+        const dir = dirR ? (dirT === -dirR ? 0 : dirR) : 0;
+        if (dir) sc *= dir > 0 ? 1.01 : 0.99;
+        sc = Math.max(0.6, Math.min(1.8, sc));
       }
       if (have) {
         vx = 0.6 * (fx - cx) + 0.4 * vx; vy = 0.6 * (fy - cy) + 0.4 * vy;
         cx = fx; cy = fy; X[i] = fx; Y[i] = fy; rSeries[i] = r0 * sc; lostRun = 0;
         if (fb > 0.8) {          // образец понемногу подстраиваем под свет и поворот блина
           offs.forEach(([dx, dy], k) => {
-            const x = fx + sc * dx, y = fy + sc * dy;
+            const x = fx + sc * (ca * dx - sa * dy), y = fy + sc * (sa * dx + ca * dy);
             if (x < 0 || y < 0 || x > w - 1 || y > h - 1) return;
             const I = bil(g, w, h, x, y);
             if (Tok[k]) T[k] = 0.92 * T[k] + 0.08 * I; else { T[k] = I; Tok[k] = 1; }
@@ -3562,7 +3630,7 @@ async function load() {
  * names — точки упражнения (torso/hip/knee/ankle или shoulder/elbow/wrist).
  * Возвращает {track: n×P×[x,y] (NaN где не видно), side, found} в пикселях кадра W×H.
  */
-async function run(names, n, getBitmap, times, W, H, onProg, shouldStop) {
+async function run(names, n, getBitmap, times, W, H, onProg, shouldStop, crop) {
   const lm = await load();
   const raw = new Array(n).fill(null);
   let last = performance.now(), lastTs = -1;
@@ -3571,8 +3639,16 @@ async function run(names, n, getBitmap, times, W, H, onProg, shouldStop) {
     let ts = Math.round(times[i] * 1000);
     if (ts <= lastTs) ts = lastTs + 1;
     lastTs = ts;
-    const r = lm.detectForVideo(bmp, ts);
-    if (r && r.landmarks && r.landmarks.length) raw[i] = r.landmarks[0].map(p => [p.x * W, p.y * H, p.visibility == null ? 1 : p.visibility]);
+    // crop — смотреть только на часть кадра (в жиме: скамья под штангой, без страхующего над ней)
+    let src = bmp, ox = 0, oy = 0, sw = W, sh = H;
+    if (crop) {
+      ox = crop.x; oy = crop.y; sw = crop.w; sh = crop.h;
+      const k = bmp.width / W;
+      src = await createImageBitmap(bmp, Math.round(ox * k), Math.round(oy * k), Math.round(sw * k), Math.round(sh * k));
+    }
+    const r = lm.detectForVideo(src, ts);
+    if (crop) src.close();
+    if (r && r.landmarks && r.landmarks.length) raw[i] = r.landmarks[0].map(p => [ox + p.x * sw, oy + p.y * sh, p.visibility == null ? 1 : p.visibility]);
     if (performance.now() - last > 40) {
       last = performance.now();
       onProg && onProg((i + 1) / n);
@@ -4090,8 +4166,16 @@ async function edRunPose() {
   $("#edBusyText").textContent = "Расставляю точки автоматически… (первый раз — загрузка модели)";
   $("#edBusyBar").style.width = "0%"; $("#edBusy").classList.remove("hidden"); edPanel();
   try {
+    let crop = null;
+    if (S.exercise === "bench") {
+      // в жиме за головой часто стоит страхующий — модель цепляется за него; смотрим только от верха штанги вниз
+      const bar = edBar();
+      let top = Infinity;
+      for (let f = 0; f < S.n; f++) if (Number.isFinite(bar.y[f])) top = Math.min(top, bar.y[f] - 1.3 * bar.r[f]);
+      if (Number.isFinite(top) && top > 0.05 * S.H) { const y = Math.max(0, Math.round(top)); crop = { x: 0, y, w: S.W, h: S.H - y }; }
+    }
     const r = await window.BPPose.run(ED.names, S.n, frameBitmap, S.frames.map(f => f.t), S.W, S.H,
-      p => { $("#edBusyText").textContent = "Расставляю точки автоматически…"; $("#edBusyBar").style.width = (p * 100).toFixed(0) + "%"; });
+      p => { $("#edBusyText").textContent = "Расставляю точки автоматически…"; $("#edBusyBar").style.width = (p * 100).toFixed(0) + "%"; }, null, crop);
     if (!r || r.found < 0.2 * S.n) throw new Error(r ? "модель почти не нашла человека в кадре" : "остановлено");
     let note = r.found < 0.8 * S.n ? `Человек найден на ${r.found} из ${S.n} кадров — проверь точки там, где его не было видно.` : "";
     if (S.exercise === "bench") {
