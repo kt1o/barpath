@@ -3392,6 +3392,36 @@ BP.csv = function (res) {
  * raw: n × 33 × [x,y,vis] (null где человека нет); bar: {x,y,r} по кадрам в тех же пикселях.
  * Возвращает {track: n × 3 (плечо, локоть, кисть), found, side} или null, если опереться не на что.
  */
+/**
+ * Точка, жёстко связанная с грифом, но дальше/ближе от камеры, чем блин (дальняя кисть в жиме):
+ * она едет как p = a + k·(центр блина), где k < 1 — параллакс (дальнее в кадре смещается меньше).
+ * pts: [{x,y,bx,by}] — замеры точки и центра блина. Устойчивый МНК (дважды отбрасываем выбросы).
+ */
+BP.rigidFit = function (pts, tol) {
+  let use = pts.filter(q => [q.x, q.y, q.bx, q.by].every(Number.isFinite));
+  if (use.length < 2) return null;
+  let fit = null;
+  for (let it = 0; it < 3; it++) {
+    const n = use.length;
+    const mbx = use.reduce((s, q) => s + q.bx, 0) / n, mby = use.reduce((s, q) => s + q.by, 0) / n;
+    const mx = use.reduce((s, q) => s + q.x, 0) / n, my = use.reduce((s, q) => s + q.y, 0) / n;
+    let num = 0, den = 0;
+    for (const q of use) { const dx = q.bx - mbx, dy = q.by - mby; num += dx * (q.x - mx) + dy * (q.y - my); den += dx * dx + dy * dy; }
+    let k = den > 1e-6 ? num / den : 1;
+    const spread = Math.sqrt(den / n);
+    if (!(spread > 0.5 * tol)) k = 1;                // гриф почти не двигался — параллакс не оценить
+    k = Math.max(0.4, Math.min(1.2, k));
+    fit = { k, ax: mx - k * mbx, ay: my - k * mby };
+    if (it === 2) break;
+    const res = use.map(q => Math.hypot(q.x - (fit.ax + k * q.bx), q.y - (fit.ay + k * q.by)));
+    const lim = Math.max(tol, 2.5 * median(res));
+    const keep = use.filter((q, i) => res[i] <= lim);
+    if (keep.length < 2 || keep.length === use.length) break;
+    use = keep;
+  }
+  return fit;
+};
+
 BP.benchFromPose = function (raw, bar, n) {
   const fin = (v) => Number.isFinite(v);
   const rmed = median(Array.from(bar.r).filter(fin)) || 50;
@@ -3435,12 +3465,12 @@ BP.benchFromPose = function (raw, bar, n) {
   const { S, E, W, good } = pick;
   const goodSet = new Set(good);
   const sx = median(good.map(f => raw[f][S][0])), sy = median(good.map(f => raw[f][S][1]));
-  const ox = median(good.map(f => (raw[f][W][0] - bar.x[f]) / bar.r[f])), oy = median(good.map(f => (raw[f][W][1] - bar.y[f]) / bar.r[f]));
+  const wf = BP.rigidFit(good.map(f => ({ x: raw[f][W][0], y: raw[f][W][1], bx: bar.x[f], by: bar.y[f] })), 0.3 * rmed);
   const L1 = median(good.map(f => Math.hypot(raw[f][E][0] - sx, raw[f][E][1] - sy)));
   const track = Array.from({ length: n }, () => [[NaN, NaN], [NaN, NaN], [NaN, NaN]]);
   for (let f = 0; f < n; f++) {
     track[f][0] = [sx, sy];
-    if (fin(bar.x[f])) track[f][2] = [bar.x[f] + ox * bar.r[f], bar.y[f] + oy * bar.r[f]];
+    if (fin(bar.x[f])) track[f][2] = [wf.ax + wf.k * bar.x[f], wf.ay + wf.k * bar.y[f]];
     if (goodSet.has(f)) track[f][1] = [raw[f][E][0], raw[f][E][1]];
   }
   const L2 = median(good.map(f => Math.hypot(track[f][1][0] - track[f][2][0], track[f][1][1] - track[f][2][1])));
@@ -4207,21 +4237,61 @@ function edIsFixed(k) {
   const nm = ED.names[k];
   return (nm === "ankle" && (S.exercise === "squat" || S.exercise === "deadlift")) || (nm === "shoulder" && S.exercise === "bench");
 }
-/** Кисть в жиме держит гриф — едет вместе со штангой. */
-function edFollowsBar(k) { return ED.names[k] === "wrist" && S.exercise === "bench" && ED.anchors[k].size > 0; }
-function edBarColumn(k) {
-  const bar = edBar();
-  const A = [...ED.anchors[k].entries()].sort((a, b) => a[0] - b[0])
-    .map(([f, p]) => [f, [(p[0] - bar.x[f]) / bar.r[f], (p[1] - bar.y[f]) / bar.r[f]], p]);
+/** Жим, ручной режим: кисть держит гриф — едет вместе со штангой (с поправкой на то, что дальняя рука дальше от камеры).
+    Ход берём из слежения за кистью, а итог — «жёсткий»: модель по грифу + твои точки ровно там, где ты их поставил. */
+function edWristRigid(k) {
+  const bar = edBar(), rmed = BP.median ? BP.median(Array.from(bar.r).filter(Number.isFinite)) : bar.r[0];
+  const pts = [];
+  for (let f = 0; f < S.n; f++) { const p = ED.track[f][k]; pts.push({ x: p[0], y: p[1], bx: bar.x[f], by: bar.y[f] }); }
+  const A = [...ED.anchors[k].entries()].sort((a, b) => a[0] - b[0]);
+  for (const [f, p] of A) for (let r = 0; r < 20; r++) pts.push({ x: p[0], y: p[1], bx: bar.x[f], by: bar.y[f] });   // твои точки весомее
+  const fit = BP.rigidFit(pts, 0.3 * (rmed || 30));
+  if (!fit) return;
+  const model = (f) => [fit.ax + fit.k * bar.x[f], fit.ay + fit.k * bar.y[f]];
+  const R = A.map(([f, p]) => { const m = model(f); return [f, [p[0] - m[0], p[1] - m[1]]]; });
   let j = 0;
   for (let f = 0; f < S.n; f++) {
-    while (j < A.length && A[j][0] < f) j++;
-    const nx = A[j], pv = j > 0 ? A[j - 1] : null;
-    if (nx && nx[0] === f) { ED.track[f][k] = [nx[2][0], nx[2][1]]; continue; }
-    let o;
-    if (pv && nx) { const w = (f - pv[0]) / (nx[0] - pv[0]); o = [pv[1][0] * (1 - w) + nx[1][0] * w, pv[1][1] * (1 - w) + nx[1][1] * w]; }
-    else o = (pv || nx)[1];
-    ED.track[f][k] = Number.isFinite(bar.x[f]) ? [bar.x[f] + o[0] * bar.r[f], bar.y[f] + o[1] * bar.r[f]] : [NaN, NaN];
+    if (!Number.isFinite(bar.x[f])) continue;
+    while (j < R.length && R[j][0] < f) j++;
+    const nx = R[j], pv = j > 0 ? R[j - 1] : null;
+    let o = [0, 0];
+    if (pv && nx) { const w = nx[0] === pv[0] ? 0 : (f - pv[0]) / (nx[0] - pv[0]); o = [pv[1][0] * (1 - w) + nx[1][0] * w, pv[1][1] * (1 - w) + nx[1][1] * w]; }
+    else if (pv || nx) o = (pv || nx)[1];
+    const m = model(f);
+    ED.track[f][k] = [m[0] + o[0], m[1] + o[1]];
+  }
+}
+/** Жим, ручной режим: локоть держим на длинах плеча и предплечья (их берём из твоих точек), сторону — по слежению. */
+function edElbowConstrain(kS, kE, kW) {
+  const A = [...ED.anchors[kE].keys()].sort((a, b) => a - b);
+  const L = A.map(f => {
+    const S0 = ED.track[f][kS], E0 = ED.track[f][kE], W0 = ED.track[f][kW];
+    return [f, Math.hypot(E0[0] - S0[0], E0[1] - S0[1]), Math.hypot(E0[0] - W0[0], E0[1] - W0[1])];
+  }).filter(q => q[1] > 2 && q[2] > 2);
+  if (!L.length) return;
+  const anc = new Set(A);
+  let j = 0;
+  for (let f = 0; f < S.n; f++) {
+    if (anc.has(f)) continue;
+    while (j < L.length && L[j][0] < f) j++;
+    const nx = L[j], pv = j > 0 ? L[j - 1] : null;
+    let l1, l2;
+    if (pv && nx) { const w = (f - pv[0]) / (nx[0] - pv[0]); l1 = pv[1] * (1 - w) + nx[1] * w; l2 = pv[2] * (1 - w) + nx[2] * w; }
+    else { const q = pv || nx; l1 = q[1]; l2 = q[2]; }
+    const Sp = ED.track[f][kS], Wp = ED.track[f][kW], ref = ED.track[f][kE];
+    if (![Sp[0], Sp[1], Wp[0], Wp[1]].every(Number.isFinite)) continue;
+    const dx = Wp[0] - Sp[0], dy = Wp[1] - Sp[1], d = Math.hypot(dx, dy) || 1e-6;
+    let p;
+    if (d >= l1 + l2) p = [Sp[0] + dx * l1 / (l1 + l2), Sp[1] + dy * l1 / (l1 + l2)];
+    else if (d <= Math.abs(l1 - l2)) continue;
+    else {
+      const t = (l1 * l1 - l2 * l2 + d * d) / (2 * d), hh = Math.sqrt(Math.max(0, l1 * l1 - t * t));
+      const mx = Sp[0] + dx * t / d, my = Sp[1] + dy * t / d;
+      const c1 = [mx - dy * hh / d, my + dx * hh / d], c2 = [mx + dy * hh / d, my - dx * hh / d];
+      if (Number.isFinite(ref[0])) p = Math.hypot(c1[0] - ref[0], c1[1] - ref[1]) < Math.hypot(c2[0] - ref[0], c2[1] - ref[1]) ? c1 : c2;
+      else p = c1[1] > c2[1] ? c1 : c2;
+    }
+    ED.track[f][kE] = p;
   }
 }
 function edFixedColumn(k) {
@@ -4588,7 +4658,6 @@ async function edRunJob() {
     for (const { k, segs } of plan) {
       const A = ED.anchors[k];
       if (edIsFixed(k)) { edFixedColumn(k); continue; }
-      if (edFollowsBar(k)) { edBarColumn(k); continue; }
       if (ED.mode === "auto" && ED.auto) { edAutoColumn(k); continue; }
       for (const [a, b] of segs) {
         // точка на диске блина (верх спины в приседе, кисть в жиме) не видна — её ведём вместе со штангой
@@ -4622,6 +4691,13 @@ async function edRunJob() {
         }
       }
       for (const [f, p] of A) ED.track[f][k] = [p[0], p[1]];
+    }
+    // жим вручную: кисть — жёстко с грифом, локоть — на длинах руки
+    if (S.exercise === "bench" && !(ED.mode === "auto" && ED.auto)) {
+      const kS = ED.names.indexOf("shoulder"), kE = ED.names.indexOf("elbow"), kW = ED.names.indexOf("wrist");
+      const touched = new Set(plan.map(p => p.k));
+      if (touched.has(kW) && ED.anchors[kW].size) edWristRigid(kW);
+      if ((touched.has(kW) || touched.has(kE) || touched.has(kS)) && ED.anchors[kE].size && ED.anchors[kS].size && ED.anchors[kW].size) edElbowConstrain(kS, kE, kW);
     }
     edMsg("");
   } catch (err) {
